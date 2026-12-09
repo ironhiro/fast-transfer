@@ -1,0 +1,144 @@
+import linesData from './data/lines.json';
+import type { Transfer } from './api';
+
+/** 노선도의 한 갈래 (본선, 지선 등). stations 는 순서대로 */
+export interface Run {
+  label?: string;
+  loop?: boolean;
+  stations: string[];
+}
+
+export interface LineDiagram {
+  region: string;
+  runs: Run[];
+}
+
+/** scripts/build-lines.mjs 가 만든 노선별 역 순서. 키는 lineKey() */
+export const DIAGRAMS = (linesData as { lines: Record<string, LineDiagram> }).lines;
+export const DIAGRAM_SOURCE = linesData as { source: string; date: string };
+
+/**
+ * 운영기관 → 권역. 수도권 1·3·4·7호선은 운영기관이 여럿(서울교통공사·한국철도공사·인천교통공사)이고
+ * 원본도 역마다 운영기관 표기가 들쭉날쭉해서, 노선은 권역 + 노선명으로 구분한다.
+ * scripts/build-lines.mjs 의 regionOf() 와 같은 규칙
+ */
+const OPERATOR_REGION: Record<string, string> = {
+  부산교통공사: '부산·울산권',
+  부산김해경전철주식회사: '부산·울산권',
+  대구교통공사: '대구권',
+};
+/** 운영기관만으로는 권역을 알 수 없는 노선 (한국철도공사 동해선은 부산) */
+const LINE_REGION: Record<string, string> = { 동해: '부산·울산권' };
+
+export const regionOf = (operator: string, line: string) => LINE_REGION[line] ?? OPERATOR_REGION[operator] ?? '수도권';
+
+/** 노선 식별자: 권역 + 노선명 (서울·부산·대구 1호선 구분) */
+export const lineKey = (operator: string, line: string) => `${regionOf(operator, line)}\t${line}`;
+export const fromKey = (r: Transfer) => lineKey(r.operator, r.line);
+export const toKey = (r: Transfer) => lineKey(r.toOperator, r.toLine);
+
+export function splitKey(key: string) {
+  const [region, line] = key.split('\t');
+  return { region, line };
+}
+
+/** 역명 대조용: 괄호, 끝의 '역', 공백·마침표 제거 (scripts/build-lines.mjs 와 같은 규칙) */
+export function stationKey(name: string): string {
+  let n = name.replace(/\(.*?\)/g, '').replace(/[\s.·]/g, '');
+  if (n.length > 2 && n.endsWith('역')) n = n.slice(0, -1);
+  return n;
+}
+
+export interface LineInfo {
+  key: string;
+  name: string;
+  /** 같은 노선명이 다른 권역에도 있으면 권역을 붙인 이름 (예: 1호선 (부산·울산권)) */
+  label: string;
+  region: string;
+}
+
+/** 빠른 환승 데이터에 나오는 모든 노선 */
+export function collectLines(items: Transfer[]): Map<string, LineInfo> {
+  const keys = new Set<string>();
+  for (const r of items) {
+    keys.add(fromKey(r));
+    keys.add(toKey(r));
+  }
+  const regions = new Map<string, number>();
+  for (const k of keys) {
+    const { line } = splitKey(k);
+    regions.set(line, (regions.get(line) ?? 0) + 1);
+  }
+  const out = new Map<string, LineInfo>();
+  for (const k of keys) {
+    const { region, line } = splitKey(k);
+    out.set(k, {
+      key: k,
+      name: line,
+      label: (regions.get(line) ?? 0) > 1 ? `${line} (${region})` : line,
+      region,
+    });
+  }
+  return out;
+}
+
+/* ---------- 노선 색 ---------- */
+
+/** 수도권(운영기관 무관, 노선명 기준) */
+const METRO_COLORS: Record<string, string> = {
+  '1호선': '#0052A4',
+  '2호선': '#00A84D',
+  '3호선': '#EF7C1C',
+  '4호선': '#00A5DE',
+  '5호선': '#996CAC',
+  '6호선': '#CD7C2F',
+  '7호선': '#747F00',
+  '8호선': '#E6186C',
+  '9호선': '#BDB092',
+  경의중앙: '#77C4A3',
+  경춘: '#0C8E72',
+  수인분당: '#F5A200',
+  신분당선: '#D4003B',
+  공항철도: '#0090D2',
+  경강: '#003DA5',
+  우이신설: '#B0CE18',
+  의정부경전철: '#FDA600',
+  용인에버라인: '#509F22',
+  인천1호선: '#7CA8D5',
+  인천2호선: '#ED8B00',
+  자기부상: '#FFCD12',
+  서해선: '#8FC31F',
+  김포골드라인: '#A17800',
+  신림선: '#6789CA',
+  동해: '#0065B3',
+};
+/** 수도권 밖 권역 */
+const REGION_COLORS: Record<string, Record<string, string>> = {
+  '부산·울산권': { '1호선': '#F06A00', '2호선': '#81BF48', '3호선': '#BB8C00', '4호선': '#217DCB', 부산김해경전철: '#8652A1' },
+  대구권: { '1호선': '#D93F5C', '2호선': '#00AA80', '3호선': '#FFB100' },
+};
+
+export function lineColor(key: string): string {
+  const { region, line } = splitKey(key);
+  return REGION_COLORS[region]?.[line] ?? METRO_COLORS[line] ?? '#8A8A8A';
+}
+
+/** 노선 색 위에 올릴 글자색: 흰색·검정 중 대비가 큰 쪽 (WCAG 상대 휘도 기준) */
+export function textOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.179 ? '#111111' : '#ffffff';
+}
+
+const REGION_ORDER =['수도권', '부산·울산권', '대구권', '광주권', '대전권', '기타'];
+export const regionRank = (r: string) => {
+  const i = REGION_ORDER.indexOf(r);
+  return i < 0 ? REGION_ORDER.length : i;
+};
+
+export const byLabel = (a: LineInfo, b: LineInfo) =>
+  regionRank(a.region) - regionRank(b.region) || a.label.localeCompare(b.label, 'ko', { numeric: true });
