@@ -5,6 +5,7 @@ import {
   DIAGRAM_SOURCE,
   byLabel,
   collectLines,
+  fixTransferStations,
   fromKey,
   lineColor,
   stationKey,
@@ -39,7 +40,7 @@ export default function App() {
     return () => ac.abort();
   }, []);
 
-  const items = useMemo(() => data?.items ?? [], [data]);
+  const items = useMemo(() => fixTransferStations(data?.items ?? []), [data]);
   const lines = useMemo(() => collectLines(items), [items]);
 
   // 노선이 추가되면 빠른 환승 자리가 표시된 열(갈아타기 전 노선)을 왼쪽 끝에 맞춤.

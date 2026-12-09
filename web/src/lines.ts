@@ -49,6 +49,25 @@ export function stationKey(name: string): string {
   return n;
 }
 
+function hasStation(key: string, station: string) {
+  const k = stationKey(station);
+  return (DIAGRAMS[key]?.runs ?? []).some((r) => r.stations.some((s) => stationKey(s) === k));
+}
+
+/**
+ * 원본에서 환승역 대신 타는 역이 적힌 행 바로잡기.
+ * 예: 경의중앙 서강대 → 1호선·4호선·공항철도 (서울역 방면). 서강대에는 그 노선들이 없고 실제 환승은 종착 서울역에서 한다.
+ * 환승할 노선도에 역이 없고, 종착역이 양쪽 노선도에 모두 있을 때만 종착역을 환승역으로 쓴다
+ */
+export function fixTransferStations(items: Transfer[]): Transfer[] {
+  return items.map((r) => {
+    const to = toKey(r);
+    if (!DIAGRAMS[to] || hasStation(to, r.station) || !r.terminus) return r;
+    if (hasStation(to, r.terminus) && hasStation(fromKey(r), r.terminus)) return { ...r, station: r.terminus };
+    return r;
+  });
+}
+
 export interface LineInfo {
   key: string;
   name: string;
