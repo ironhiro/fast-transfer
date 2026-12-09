@@ -1,12 +1,15 @@
 name = "subway-transfer-api"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+# *.workers.dev 주소로 공개. 버전별 미리보기 주소는 쓰지 않음
+workers_dev = true
+preview_urls = false
 
 [vars]
 # 최신 스냅샷(20261113). 데이터 갱신 시 Swagger(https://infuser.odcloud.kr/oas/docs?namespace=15151816/v1)에서 새 uddi 확인 후 교체
 DATASET_UDDI = "uddi:b8bda9da-3261-4363-a404-e12aa91a7b7f"
-# GitHub Pages 주소 확정 후 추가
-ALLOWED_ORIGINS = "http://localhost:5173"
+# 배포 사이트(GitHub Pages)와 로컬 개발 서버
+ALLOWED_ORIGINS = "https://ironhiro.github.io,http://localhost:5173"
 CACHE_TTL_SECONDS = "86400"
 
 # SERVICE_KEY 는 secret 으로:  npx wrangler secret put SERVICE_KEY
