@@ -6,11 +6,49 @@ export interface Run {
   label?: string;
   loop?: boolean;
   stations: string[];
+  /** 아직 열지 않은 역 */
+  closed?: string[];
+  /** 이 역에서 다음 역까지 열차가 다니지 않음 */
+  cut?: string[];
+  /** 미개통 사유 */
+  note?: string;
+  /** 순환선 방향 이름: [갈래 순서대로, 거꾸로] (예: 외선순환, 내선순환) */
+  dirs?: [string, string];
+}
+
+/* ---------- 방향 ---------- */
+
+const indexIn = (run: Run, name: string) => run.stations.findIndex((s) => stationKey(s) === stationKey(name));
+
+/** from 역에서 to 역 쪽으로 가는 방향: 'f' 갈래 순서대로, 'b' 거꾸로. 순환선은 가까운 쪽 */
+export function direction(run: Run, from: string, to: string): 'f' | 'b' | null {
+  const i = indexIn(run, from);
+  const j = indexIn(run, to);
+  if (i < 0 || j < 0 || i === j) return null;
+  if (!run.loop) return j > i ? 'f' : 'b';
+  const n = run.stations.length;
+  return (j - i + n) % n <= (i - j + n) % n ? 'f' : 'b';
+}
+
+/** 방향 이름: 순환선은 외선·내선순환, 아니면 그쪽 끝 역 방면 */
+export function dirLabel(run: Run, d: 'f' | 'b'): string {
+  if (run.dirs) return d === 'f' ? run.dirs[0] : run.dirs[1];
+  return `${d === 'f' ? run.stations[run.stations.length - 1] : run.stations[0]} 방면`;
+}
+
+/** 순환선에서 station → target 쪽으로 가는 열차의 방향 이름 (외선순환 등). 순환선이 아니면 null */
+export function loopDirName(lineKey: string, station: string, target: string): string | null {
+  const run = DIAGRAMS[lineKey]?.runs.find((r) => r.dirs && indexIn(r, station) >= 0 && indexIn(r, target) >= 0);
+  if (!run) return null;
+  const d = direction(run, station, target);
+  return d ? dirLabel(run, d) : null;
 }
 
 export interface LineDiagram {
   region: string;
   runs: Run[];
+  /** false: 빠른 환승 데이터에 아직 없는 노선 (GTX-A 등). 노선도와 환승역만 보여 줌 */
+  spots?: boolean;
 }
 
 /** scripts/build-lines.mjs 가 만든 노선별 역 순서. 키는 lineKey() */
@@ -71,18 +109,32 @@ export function fixTransferStations(items: Transfer[]): Transfer[] {
 export interface LineInfo {
   key: string;
   name: string;
+  /** 빠른 환승 정보가 아직 없는 노선 */
+  pending?: boolean;
   /** 같은 노선명이 다른 권역에도 있으면 권역을 붙인 이름 (예: 1호선 (부산·울산권)) */
   label: string;
   region: string;
 }
 
-/** 빠른 환승 데이터에 나오는 모든 노선 */
+/** 화면에 보일 노선 이름. 빠른 환승 데이터는 '경의중앙'처럼 '선'을 뺀 이름을 씀 */
+const FULL_NAMES: Record<string, string> = {
+  경의중앙: '경의중앙선',
+  경춘: '경춘선',
+  수인분당: '수인분당선',
+  경강: '경강선',
+  동해: '동해선',
+  우이신설: '우이신설선',
+};
+
+/** 빠른 환승 데이터에 나오는 노선 + 노선도만 있는 노선 */
 export function collectLines(items: Transfer[]): Map<string, LineInfo> {
   const keys = new Set<string>();
   for (const r of items) {
     keys.add(fromKey(r));
     keys.add(toKey(r));
   }
+  const withData = new Set(keys);
+  for (const [k, d] of Object.entries(DIAGRAMS)) if (d.spots === false) keys.add(k);
   const regions = new Map<string, number>();
   for (const k of keys) {
     const { line } = splitKey(k);
@@ -91,15 +143,51 @@ export function collectLines(items: Transfer[]): Map<string, LineInfo> {
   const out = new Map<string, LineInfo>();
   for (const k of keys) {
     const { region, line } = splitKey(k);
+    const name = FULL_NAMES[line] ?? line;
     out.set(k, {
       key: k,
-      name: line,
-      label: (regions.get(line) ?? 0) > 1 ? `${line} (${region})` : line,
+      name,
+      label: (regions.get(line) ?? 0) > 1 ? `${name} (${region})` : name,
       region,
+      ...(withData.has(k) ? {} : { pending: true }),
     });
   }
   return out;
 }
+
+/**
+ * 빠른 환승 정보가 없는 노선과 다른 노선이 함께 지나는 역 (같은 권역, 역명 대조).
+ * 빠른 환승 데이터에 없는 노선도 갈아탈 곳은 알려 주기 위해 노선도끼리 맞춰 본다.
+ * 결과: 노선 → (다른 노선 → 환승역 이름들)
+ */
+export const DIAGRAM_LINKS: Map<string, Map<string, string[]>> = (() => {
+  const links = new Map<string, Map<string, string[]>>();
+  const stationsOf = (k: string) => {
+    const m = new Map<string, string>();
+    for (const run of DIAGRAMS[k].runs)
+      for (const st of run.stations) {
+        if (run.closed?.includes(st)) continue; // 미개통 역으로는 갈아탈 수 없음
+        if (!m.has(stationKey(st))) m.set(stationKey(st), st);
+      }
+    return m;
+  };
+  const keys = Object.keys(DIAGRAMS);
+  const cache = new Map(keys.map((k) => [k, stationsOf(k)]));
+  for (const a of keys) {
+    if (DIAGRAMS[a].spots !== false) continue;
+    for (const b of keys) {
+      if (a === b || DIAGRAMS[a].region !== DIAGRAMS[b].region) continue;
+      const sb = cache.get(b)!;
+      const shared = [...cache.get(a)!].filter(([k]) => sb.has(k)).map(([, name]) => name);
+      if (!shared.length) continue;
+      for (const [x, y] of [[a, b], [b, a]]) {
+        if (!links.has(x)) links.set(x, new Map());
+        links.get(x)!.set(y, shared);
+      }
+    }
+  }
+  return links;
+})();
 
 /* ---------- 노선 색 ---------- */
 
@@ -129,12 +217,15 @@ const METRO_COLORS: Record<string, string> = {
   서해선: '#8FC31F',
   김포골드라인: '#A17800',
   신림선: '#6789CA',
+  'GTX-A': '#9A6292',
   동해: '#0065B3',
 };
 /** 수도권 밖 권역 */
 const REGION_COLORS: Record<string, Record<string, string>> = {
   '부산·울산권': { '1호선': '#F06A00', '2호선': '#81BF48', '3호선': '#BB8C00', '4호선': '#217DCB', 부산김해경전철: '#8652A1' },
-  대구권: { '1호선': '#D93F5C', '2호선': '#00AA80', '3호선': '#FFB100' },
+  대구권: { '1호선': '#D93F5C', '2호선': '#00AA80', '3호선': '#FFB100', 대경선: '#1A3E8C' },
+  광주권: { '1호선': '#009088' },
+  대전권: { '1호선': '#007448' },
 };
 
 export function lineColor(key: string): string {

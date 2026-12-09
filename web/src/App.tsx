@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { fetchTransfers, type Transfer, type TransfersResponse } from './api';
 import {
+  DIAGRAM_LINKS,
   DIAGRAMS,
   DIAGRAM_SOURCE,
   byLabel,
@@ -12,8 +13,13 @@ import {
   textOn,
   toKey,
   type LineDiagram,
+  type Run,
+  direction,
+  dirLabel,
+  loopDirName,
   type LineInfo,
 } from './lines';
+import { LineBadge } from './LineBadge';
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -55,6 +61,8 @@ export default function App() {
   }, [chain.length]);
 
   const rowsBetween = (a: string, b: string) => items.filter((r) => fromKey(r) === a && toKey(r) === b);
+  // 빠른 환승 정보가 없는 노선과 갈아탈 때: 노선도에서 함께 지나는 역만
+  const pendingBetween = (a: string, b: string) => (rowsBetween(a, b).length ? [] : (DIAGRAM_LINKS.get(a)?.get(b) ?? []));
 
   return (
     <div className="app">
@@ -67,9 +75,7 @@ export default function App() {
               : chain.map((k, i) => (
                   <span key={`${i}-${k}`} className="hop">
                     {i > 0 && <span className="arrow" aria-label="에서 갈아타고">→</span>}
-                    <span className="chip" style={lineVars(k)}>
-                      {lines.get(k)?.name ?? k}
-                    </span>
+                    <LineBadge lineKey={k} size="sm" label={lines.get(k)?.label ?? k} />
                   </span>
                 ))}
           </p>
@@ -103,6 +109,8 @@ export default function App() {
                 incoming={prev ? rowsBetween(prev, key) : []}
                 prevKey={prev}
                 prevLabel={prev ? lines.get(prev)?.name : undefined}
+                pendingOut={next ? pendingBetween(key, next) : []}
+                pendingIn={prev ? pendingBetween(prev, key) : []}
                 onRemove={() => setChain(chain.slice(0, i))}
               />
             );
@@ -148,7 +156,10 @@ function Picker({
   const options = useMemo(() => {
     if (!last) {
       const starts = new Set(items.map(fromKey));
-      return [...lines.values()].filter((l) => starts.has(l.key)).sort(byLabel).map((l) => ({ info: l, via: [] as string[] }));
+      return [...lines.values()]
+        .filter((l) => starts.has(l.key) || l.pending)
+        .sort(byLabel)
+        .map((l) => ({ info: l, via: [] as string[] }));
     }
     const via = new Map<string, Set<string>>();
     for (const r of items) {
@@ -157,6 +168,11 @@ function Picker({
       if (chain.includes(k)) continue;
       if (!via.has(k)) via.set(k, new Set());
       via.get(k)!.add(r.station);
+    }
+    // 빠른 환승 정보가 없는 노선과는 노선도에서 함께 지나는 역으로
+    for (const [k, names] of DIAGRAM_LINKS.get(last) ?? []) {
+      if (chain.includes(k) || via.has(k)) continue;
+      via.set(k, new Set(names));
     }
     return [...via]
       .map(([k, s]) => ({ info: lines.get(k)!, via: [...s].sort((a, b) => a.localeCompare(b, 'ko')) }))
@@ -183,11 +199,12 @@ function Picker({
                 <li key={info.key} style={{ '--i': Math.min(i++, 30) } as CSSProperties}>
                   <button type="button" className="option" style={lineVars(info.key)} onClick={() => onPick(info.key)}>
                     <strong>
-                      <i className="swatch" aria-hidden />
-                      {info.name}
+                      <LineBadge lineKey={info.key} />
+                      <span className="option-name">{info.name}</span>
                     </strong>
                     {last && info.region !== lines.get(last)?.region && <span className="op">{info.region}</span>}
                     {via.length > 0 && <span className="via">{via.join(' · ')}에서 환승</span>}
+                    {(info.pending || (last && lines.get(last)?.pending)) && <span className="soon">빠른 환승 정보 추후 제공 예정</span>}
                   </button>
                 </li>
               ))}
@@ -213,6 +230,8 @@ function LineColumn({
   incoming,
   prevKey,
   prevLabel,
+  pendingOut = [],
+  pendingIn = [],
   onRemove,
 }: {
   info?: LineInfo;
@@ -225,6 +244,9 @@ function LineColumn({
   incoming: Transfer[];
   prevKey?: string;
   prevLabel?: string;
+  /** 빠른 환승 정보 없이 노선도로만 아는 환승역 (다음 노선 / 이전 노선) */
+  pendingOut?: string[];
+  pendingIn?: string[];
   onRemove: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -233,8 +255,11 @@ function LineColumn({
   const transferable = useMemo(() => {
     const s = new Set<string>();
     for (const r of items) if (fromKey(r) === lineKey) s.add(stationKey(r.station));
+    for (const names of DIAGRAM_LINKS.get(lineKey)?.values() ?? []) for (const n of names) s.add(stationKey(n));
     return s;
   }, [items, lineKey]);
+  const pendingOutKeys = useMemo(() => new Set(pendingOut.map(stationKey)), [pendingOut]);
+  const pendingInKeys = useMemo(() => new Set(pendingIn.map(stationKey)), [pendingIn]);
 
   const outByStation = useMemo(() => groupBy(outgoing, (r) => stationKey(r.station)), [outgoing]);
   // 같은 노선 안에서 본선 ↔ 지선 갈아타기 (예: 2호선 신도림 본선 ↔ 신정지선). 다른 노선을 고르지 않아도 늘 보여 줌
@@ -256,10 +281,20 @@ function LineColumn({
   }, [diagram, items, lineKey]);
 
   const onDiagram = useMemo(() => new Set(runs.flatMap((r) => r.stations.map(stationKey))), [runs]);
+
+  // 갈라지는 곳: 두 번째 갈래부터, 앞 갈래에도 있는 끝 역이 분기역
+  const forks = useMemo(() => forkPoints(runs), [runs]);
+  const scrollToEl = (el: Element | null | undefined) => {
+    const body = bodyRef.current;
+    if (!body || !(el instanceof HTMLElement)) return;
+    body.scrollTo({ top: Math.max(0, el.offsetTop - 12), behavior: reduceMotion() ? 'auto' : 'smooth' });
+  };
+  const goRun = (ri: number) => scrollToEl(bodyRef.current?.querySelector(`[data-run="${ri}"]`));
+  const goFork = (ri: number) => scrollToEl(bodyRef.current?.querySelector(`[data-fork-of="${ri}"]`)?.closest('.st'));
   const offDiagram = [...outByStation.keys()].filter((k) => !onDiagram.has(k));
 
   // 갈아탈 노선이 정해지면 그 환승역이 보이도록 세로 스크롤
-  const target = outgoing.length ? 'out' : incoming.length ? 'in' : '';
+  const target = outgoing.length || pendingOut.length ? 'out' : incoming.length || pendingIn.length ? 'in' : '';
   useEffect(() => {
     const body = bodyRef.current;
     if (!body || !target) return;
@@ -267,17 +302,52 @@ function LineColumn({
     if (!el) return;
     const top = el.offsetTop - body.clientHeight / 3;
     body.scrollTo({ top: Math.max(0, top), behavior: reduceMotion() ? 'auto' : 'smooth' });
-  }, [target, outgoing]);
+  }, [target, outgoing, pendingOut]);
 
   let n = 0;
-  const selfShown = new Set<string>();
-  const station = (name: string, extra?: React.ReactNode) => {
+  // 분기역은 여러 갈래에 나오므로 환승 표시·자리는 처음 나올 때만
+  const shown = new Set<string>();
+  const forkShown = new Set<number>();
+  const station = (name: string, ri = -1) => {
     const k = stationKey(name);
-    const out = outByStation.get(k);
-    const self = selfByStation.get(k);
-    const showSelf = !!self && !selfShown.has(k);
-    if (showSelf) selfShown.add(k);
-    const cls = ['st', transferable.has(k) && 'is-transfer', out && 'is-out', inStations.has(k) && 'is-in']
+    const junction = ri > 0 && forks[ri]?.at === k;
+    if (junction) {
+      return (
+        <li key={`${n}-${name}`} className="st junction" style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
+          <span className="dot" aria-hidden />
+          <div className="st-main">
+            <button type="button" className="fork-back" onClick={() => goFork(ri)}>
+              {name}에서 갈라짐 ↑
+            </button>
+          </div>
+        </li>
+      );
+    }
+    const run = ri >= 0 ? runs[ri] : undefined;
+    if (run?.closed?.includes(name)) {
+      return (
+        <li key={`${n}-${name}`} className={['st is-closed', run.cut?.includes(name) && 'link-cut'].filter(Boolean).join(' ')} style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
+          <span className="dot" aria-hidden />
+          <div className="st-main">
+            <span className="st-name">
+              {name}
+              <em className="tag closed-tag">미개통</em>
+            </span>
+            {run.note && noteAt(run) === name && <p className="unopened-note">{run.note}</p>}
+          </div>
+        </li>
+      );
+    }
+    const first = !shown.has(k);
+    shown.add(k);
+    const out = first ? outByStation.get(k) : undefined;
+    const pOut = first && pendingOutKeys.has(k);
+    const self = first ? selfByStation.get(k) : undefined;
+    const isIn = first && (inStations.has(k) || pendingInKeys.has(k));
+    // 이 역에서 갈라지는 뒤쪽 갈래
+    const branchesHere = ri >= 0 ? forks.flatMap((f, bi) => (f && bi > ri && f.at === k && !forkShown.has(bi) ? [bi] : [])) : [];
+    for (const bi of branchesHere) forkShown.add(bi);
+    const cls = ['st', transferable.has(k) && 'is-transfer', (out || pOut) && 'is-out', isIn && 'is-in', branchesHere.length && 'is-fork', run?.cut?.includes(name) && 'link-cut']
       .filter(Boolean)
       .join(' ');
     return (
@@ -286,20 +356,40 @@ function LineColumn({
         <div className="st-main">
           <span className="st-name">
             {name}
-            {inStations.has(k) && prevKey && (
+            {isIn && prevKey && (
               <em className="tag" style={lineVars(prevKey)}>
                 ← {prevLabel}
               </em>
             )}
-            {out && nextKey && (
+            {(out || pOut) && nextKey && (
               <em className="tag" style={lineVars(nextKey)}>
                 → {nextLabel}
               </em>
             )}
           </span>
           {out && <Spots rows={out} />}
-          {showSelf && <SelfSpots rows={self!} runs={runs} />}
-          {extra}
+          {pOut && (
+            <div className="spots pending">
+              <p>빠른 환승 정보는 추후 제공 예정이에요.</p>
+            </div>
+          )}
+          {self && !branchesHere.length && <SelfSpots rows={self} runs={runs} />}
+          {branchesHere.map((bi) => (
+            <BranchTransfers
+              key={bi}
+              at={name}
+              parent={runs[ri]}
+              branch={runs[bi]}
+              branchTitle={branchName(runs[bi], forks[bi]!)}
+              rows={selfByStation.get(k) ?? []}
+            />
+          ))}
+          {run?.note && noteAt(run) === name && <p className="unopened-note">{run.note}</p>}
+          {branchesHere.map((bi) => (
+            <button type="button" key={bi} className="fork" data-fork-of={bi} onClick={() => goRun(bi)}>
+              <span aria-hidden>↳</span> {branchName(runs[bi], forks[bi]!)} 갈라짐
+            </button>
+          ))}
         </div>
       </li>
     );
@@ -309,6 +399,7 @@ function LineColumn({
     <section className="col line-col" style={lineVars(lineKey)} aria-label={`${info?.label ?? lineKey} 노선도`}>
       <h2 className="col-head">
         <span className="line-name">
+          <LineBadge lineKey={lineKey} />
           {info?.name ?? lineKey}
           {info && info.label !== info.name && info.region !== '수도권' && <small>{info.region}</small>}
         </span>
@@ -318,11 +409,14 @@ function LineColumn({
       </h2>
       <div className="col-body" ref={bodyRef}>
         {!diagram && <p className="muted pad">노선도 정보가 없어 환승역만 보여드려요.</p>}
+        {info?.pending && <p className="soon pad">이 노선의 빠른 환승 정보는 추후 제공 예정이에요. 지금은 노선도와 갈아탈 수 있는 역만 보여드려요.</p>}
         {runs.map((run, ri) => (
-          <div className="run" key={ri}>
-            {(runs.length > 1 || run.label) && <h3 className="run-label">{run.label ?? `${run.stations[0]} – ${run.stations[run.stations.length - 1]}`}</h3>}
-            <ol className={run.loop ? 'rail loop' : 'rail'}>
-              {run.stations.map((s) => station(s))}
+          <div className={forks[ri] ? 'run branch' : 'run'} key={ri} data-run={ri}>
+            {(runs.length > 1 || run.label) && (
+              <h3 className="run-label">{forks[ri] ? branchName(run, forks[ri]!) : (run.label ?? `${run.stations[0]} – ${run.stations[run.stations.length - 1]}`)}</h3>
+            )}
+            <ol className={['rail', run.loop && 'loop', (run.closed?.length || run.cut?.length) && 'segmented'].filter(Boolean).join(' ')}>
+              {run.stations.map((s) => station(s, ri))}
               {run.loop && (
                 <li className="st loop-end" aria-hidden style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
                   <span className="dot" />
@@ -343,7 +437,113 @@ function LineColumn({
   );
 }
 
+/* ---------- 미개통 ---------- */
+
+/** 미개통 사유를 붙일 역: 갈래 순서상 처음 나오는 미개통 역, 없으면 처음 끊긴 역 */
+function noteAt(run: Run): string | undefined {
+  return run.stations.find((s) => run.closed?.includes(s)) ?? run.stations.find((s) => run.cut?.includes(s));
+}
+
+/* ---------- 갈라지는 노선 ---------- */
+
+interface Fork {
+  /** 분기역 (stationKey) */
+  at: string;
+  /** 분기역 반대쪽 끝 역 (표시용) */
+  toward: string;
+}
+
+/** 갈래마다 분기 정보. 첫 갈래와, 앞 갈래와 이어지지 않는 갈래는 null */
+function forkPoints(runs: { stations: string[] }[]): (Fork | null)[] {
+  return runs.map((run, i) => {
+    if (i === 0 || run.stations.length < 2) return null;
+    const earlier = new Set(runs.slice(0, i).flatMap((r) => r.stations.map(stationKey)));
+    const head = run.stations[0];
+    const tail = run.stations[run.stations.length - 1];
+    if (earlier.has(stationKey(head))) return { at: stationKey(head), toward: tail };
+    if (earlier.has(stationKey(tail))) return { at: stationKey(tail), toward: head };
+    return null;
+  });
+}
+
+/** '경인선 (인천 방면)'. 이름에 이미 방면이 있으면 그대로 */
+function branchName(run: { label?: string; loop?: boolean }, f: Fork): string {
+  if (!run.label) return `${f.toward} 방면`;
+  if (run.loop) return run.label; // 순환 구간은 방면이 없음
+  // '서동탄 지선'처럼 이름에 끝 역이 들어 있으면 방면을 덧붙이지 않음
+  if (run.label.includes('방면') || stationKey(run.label).includes(stationKey(f.toward))) return run.label;
+  return `${run.label} (${f.toward} 방면)`;
+}
+
 /* ---------- 같은 노선 안 갈아타기 (본선 ↔ 지선) ---------- */
+
+/**
+ * 분기역에서 본선 ↔ 지선 갈아타기. 본선은 양쪽 방향(순환선은 외선·내선순환)을 모두 보여 주고,
+ * 빠른 환승 데이터에 없는 방향은 '추후 제공 예정'으로 둔다.
+ */
+function BranchTransfers({ at, parent, branch, branchTitle, rows }: { at: string; parent: Run; branch: Run; branchTitle: string; rows: Transfer[] }) {
+  const inParent = (st: string) => !!st && stationKey(st) !== stationKey(at) && parent.stations.some((s) => stationKey(s) === stationKey(st));
+  const i = parent.stations.findIndex((s) => stationKey(s) === stationKey(at));
+  const n = parent.stations.length;
+  // 분기역이 본선 끝이면 한 방향뿐
+  const dirs = (['f', 'b'] as const).filter((d) => parent.loop || (d === 'f' ? i < n - 1 : i > 0));
+  const neighbor = (d: 'f' | 'b') => parent.stations[(i + (d === 'f' ? 1 : -1) + n) % n];
+
+  // 본선 열차 → 지선: 종착역이 본선 쪽, 갈아탄 뒤 다음 역이 없거나 지선 쪽
+  const toBranch = (d: 'f' | 'b') =>
+    rows.filter((r) => inParent(r.terminus) && !inParent(r.toNextStation) && direction(parent, at, r.terminus) === d);
+  // 지선 열차 → 본선: 갈아탄 뒤 다음 역이 본선 쪽
+  const toParent = (d: 'f' | 'b') =>
+    rows.filter((r) => !inParent(r.terminus) && inParent(r.toNextStation) && direction(parent, at, r.toNextStation) === d);
+
+  const parentName = parent.label ?? '본선';
+  const pending = <span className="muted">추후 제공 예정</span>;
+  return (
+    <details className="self-spots">
+      <summary>
+        <span className="tag">
+          ⇄ {parentName} ↔ {branch.label ?? branchTitle} 갈아타기
+        </span>
+      </summary>
+      <div className="spots">
+        <div className="dir">
+          <div className="dir-head">
+            {parentName} → {branchTitle}
+          </div>
+          {dirs.map((d) => {
+            const rs = toBranch(d);
+            return (
+              <div className="dir-row" key={d}>
+                <span className="toward">
+                  <span>{dirLabel(parent, d)} 열차에서</span>
+                </span>
+                {rs.length ? <Cells rows={rs} /> : pending}
+              </div>
+            );
+          })}
+        </div>
+        <div className="dir">
+          <div className="dir-head">
+            {branch.label ?? branchTitle} → {parentName}
+          </div>
+          {dirs.map((d) => {
+            const rs = toParent(d);
+            return (
+              <div className="dir-row" key={d}>
+                <span className="toward">
+                  <span>
+                    → {dirLabel(parent, d)} ({neighbor(d)} 방향)
+                  </span>
+                </span>
+                {rs.length ? <Cells rows={rs} /> : pending}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </details>
+  );
+}
 
 function SelfSpots({ rows, runs }: { rows: Transfer[]; runs: { label?: string; stations: string[] }[] }) {
   const has = (run: { stations: string[] }, st: string) => run.stations.some((s) => stationKey(s) === stationKey(st));
@@ -379,6 +579,9 @@ function towardText(rs: Transfer[], fallback?: (r: Transfer) => string): string 
   const next = rs[0].toNextStation;
   const base = rs.find((r) => r.transferBase)?.transferBase ?? '';
   if (!next) return base ? `${base} 방면` : fallback?.(rs[0]) || '방향 정보 없음';
+  // 갈아탈 노선이 순환선이면 외선·내선순환으로
+  const loop = loopDirName(toKey(rs[0]), rs[0].station, next);
+  if (loop) return `${loop} (${next} 방향)`;
   return base && stationKey(base) !== stationKey(next) ? `${next} 방향 (${base} 방면)` : `${next} 방향`;
 }
 
@@ -390,40 +593,55 @@ function Spots({ rows, fallback }: { rows: Transfer[]; fallback?: (r: Transfer) 
       {terms.map((t) => {
         // 갈아탄 뒤 방향마다 자리를 구하고, 자리가 같은 방향끼리 한 줄로 합침
         const byNext = groupBy(byTerminus.get(t)!, (r) => `${r.toNextStation}|${r.transferBase}`);
-        const byCells = new Map<string, string[]>();
+        const byCells = new Map<string, { towards: string[]; rows: Transfer[] }>();
         for (const key of [...byNext.keys()].sort(emptyLast)) {
           const rs = byNext.get(key)!;
           const cells = uniqueSpots(rs).join(' ');
-          if (!byCells.has(cells)) byCells.set(cells, []);
-          byCells.get(cells)!.push(towardText(rs, fallback));
+          if (!byCells.has(cells)) byCells.set(cells, { towards: [], rows: rs });
+          byCells.get(cells)!.towards.push(towardText(rs, fallback));
         }
         return (
           <div className="dir" key={t}>
-            <div className="dir-head">{t ? `${t} 방면 열차에서` : '방면 정보 없음'}</div>
-            {[...byCells].map(([cells, towards]) => (
+            <div className="dir-head">{headText(byTerminus.get(t)![0], t)}</div>
+            {[...byCells].map(([cells, { towards, rows: rs }]) => (
               <div className="dir-row" key={cells}>
                 <span className="toward">
                   {towards.map((tw) => (
                     <span key={tw}>→ {tw}</span>
                   ))}
                 </span>
-                <span className="cells">
-                  {cells ? (
-                    cells.split(' ').map((c) => (
-                      <b className="cell" key={c} title={`${c.split('-')[0]}번째 칸 ${c.split('-')[1]}번 문`}>
-                        {c}
-                      </b>
-                    ))
-                  ) : (
-                    <span className="muted">위치 정보 없음</span>
-                  )}
-                </span>
+                <Cells rows={rs} />
               </div>
             ))}
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** 타고 있는 열차 방면: 순환선이면 '외선순환 (영등포구청 방면) 열차에서' */
+function headText(r: Transfer, t: string): string {
+  if (!t) return '방면 정보 없음';
+  const loop = loopDirName(fromKey(r), r.station, t);
+  return loop ? `${loop} (${t} 방면) 열차에서` : `${t} 방면 열차에서`;
+}
+
+/** 칸-문 자리 */
+function Cells({ rows }: { rows: Transfer[] }) {
+  const cells = uniqueSpots(rows);
+  return (
+    <span className="cells">
+      {cells.length ? (
+        cells.map((c) => (
+          <b className="cell" key={c} title={`${c.split('-')[0]}번째 칸 ${c.split('-')[1]}번 문`}>
+            {c}
+          </b>
+        ))
+      ) : (
+        <span className="muted">위치 정보 없음</span>
+      )}
+    </span>
   );
 }
 

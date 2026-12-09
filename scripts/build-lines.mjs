@@ -4,6 +4,7 @@
  * 빠른 환승 데이터(15151816)의 노선 단위로 묶은 web/src/data/lines.json 을 만든다.
  *
  *   node scripts/build-lines.mjs [--date 20261101]
+ *   node scripts/build-lines.mjs --dump 신분당선   # 그 이름이 들어간 원본 구간을 순번대로 출력하고 끝냄 (OVERRIDES 작성용)
  *
  * - 인증키는 worker/.dev.vars 의 SERVICE_KEY (Encoding/Decoding 모두 가능)
  * - 원본은 노선이 여러 구간(rte_id)으로 쪼개져 있고, 같은 역이 반복되거나 지선이 뒤에 붙어 있음
@@ -125,8 +126,25 @@ function routeLineName(rteNm) {
 /**
  * 원본 순번만으로는 틀리는 구간. 갈래마다 역명(displayName) 순서를 직접 적는다.
  * 원본에서 순번이 같은 역이 두 갈래로 섞여 있거나 지선이 본선 끝에 붙어 있는 경우.
+ *
+ * 미개통 표시 (원본은 계획 노선 기준이라 아직 열지 않은 역·구간도 들어 있음):
+ * - closed: 아직 열지 않은 역. 웹에서 흐리게 '미개통'으로 보이고 환승역으로 잇지 않음
+ * - cut: 그 역에서 다음 역까지 열차가 다니지 않는 역 (그 사이 레일을 점선으로)
+ * - note: 미개통 사유. 첫 미개통 역(또는 끊긴 곳) 아래에 보임
+ * 순환선 방향 이름: dirs: [갈래 순서대로 가는 방향, 거꾸로 가는 방향] (예: 2호선 외선순환·내선순환)
+ * 개통하면 해당 항목만 지우고 다시 실행하면 된다.
  */
 const OVERRIDES = {
+  // 2026-12 기준: 운정중앙~서울역, 수서~동탄만 운행. 삼성역은 철근 누락 보강 문제로 무정차 통과도 안 됨
+  '325|GTX-A': [
+    {
+      from: 1,
+      to: 999,
+      closed: ['삼성'],
+      cut: ['서울', '삼성'],
+      note: '서울역~수서 미개통 (삼성역 공사 중)',
+    },
+  ],
   // 1호선은 운영기관·선로별로 쪼개져 있음: 001 서울~청량리(서울교통공사), 103 회기~연천(경원선),
   // 101 서울~천안(경부선, 끝에 서동탄·광명), 102 구일~인천(경인선), 109 봉명~신창(장항선).
   // 북→남 한 줄(연천~신창)로 잇고, 갈라지는 곳은 분기역부터 시작하는 지선으로
@@ -140,12 +158,39 @@ const OVERRIDES = {
         { seg: '109|1호선' }, // 봉명 … 신창
       ],
     },
-    { label: '경인선 (구로에서 갈라짐)', parts: [{ names: ['구로'] }, { seg: '102|1호선' }] },
-    { label: '서동탄 지선 (병점에서 갈라짐)', names: ['병점', '서동탄'] },
-    { label: '광명 지선 (금천구청에서 갈라짐)', names: ['금천구청', '광명'] },
+    { label: '경인선', parts: [{ names: ['구로'] }, { seg: '102|1호선' }] },
+    { label: '서동탄 지선', names: ['병점', '서동탄'] },
+    { label: '광명 지선', names: ['금천구청', '광명'] },
   ],
-  // 당고개~남태령 + 선바위~금정 + 산본~오이도
-  '004|4호선': [{ from: 1, to: 999, append: ['105|4호선', '104|4호선'] }],
+  // 대화~삼송(107, 일산선) + 지축~오금
+  '003|3호선': [{ parts: [{ seg: '107|3호선', reverse: true }, { from: 1, to: 999 }] }],
+  // 원본은 상일동 다음에 마천 지선(둔촌동~마천)이 오고 하남선(강일~하남검단산)이 그 뒤에 붙어 있음
+  '205|5호선': [
+    { label: '본선', parts: [{ from: 1, to: 44 }, { from: 52, to: 56 }] },
+    { label: '마천 지선', parts: [{ names: ['강동'] }, { from: 45, to: 51 }] },
+  ],
+  // 응암~구산은 한 방향으로만 도는 순환 구간
+  '206|6호선': [
+    { label: '본선', parts: [{ names: ['응암'] }, { from: 7, to: 39 }] },
+    { label: '응암순환', from: 1, to: 6, loop: true },
+  ],
+  // 개화~신논현 + 언주~중앙보훈병원
+  '401|9호선': [{ from: 1, to: 999, append: ['404|9호선'] }],
+  // 신사~신논현(411, 역순) + 강남~정자 + 미금~광교(407, 원본은 미금이 맨 뒤)
+  '403|신분당선': [
+    {
+      parts: [
+        { seg: '411|신분당선', reverse: true },
+        { from: 1, to: 999 },
+        { names: ['미금'] },
+        { seg: '407|신분당선', exclude: ['미금'] },
+      ],
+    },
+  ],
+  // 진접~별내별가람(410, 진접선) + 당고개~남태령 + 선바위~금정 + 산본~오이도
+  '004|4호선': [{ parts: [{ seg: '410|4호선' }, { from: 1, to: 999 }, { seg: '105|4호선' }, { seg: '104|4호선' }] }],
+  // 별내~다산(414) + 동구릉~장자호수공원(413) + 암사역사공원~모란 (별내선 연장)
+  '208|8호선': [{ parts: [{ seg: '414|8호선' }, { seg: '413|8호선' }, { from: 1, to: 999 }] }],
   // 왕십리~수원 + 고색~인천
   '106|수인분당선': [{ from: 1, to: 999, append: ['112|수인분당선'] }],
   // 원본은 사리 다음이 바로 달월. 4호선과 함께 쓰는 한대앞~오이도가 빠져 있어 4호선 구간의 역명으로 채움
@@ -157,7 +202,8 @@ const OVERRIDES = {
     },
   ],
   '002|2호선': [
-    { label: '본선(순환)', from: 1, to: 43, loop: true },
+    // 원본 순서(시청→을지로입구→…)가 시계 방향 = 외선순환
+    { label: '본선(순환)', from: 1, to: 43, loop: true, dirs: ['외선순환', '내선순환'] },
     { label: '성수지선', names: ['성수', '용답', '신답', '용두(동대문구청)', '신설동'] },
     { label: '신정지선', names: ['신도림', '도림천', '양천구청', '신정네거리', '까치산'] },
   ],
@@ -228,7 +274,17 @@ function buildRuns(rows, override, segKey, segRuns) {
       // 직접 적은 이름이 원본에 있는지 확인 (오타 방지)
       // 지선은 다른 구간의 역명을 적기도 하므로 원본 전체와 대조
       if (o.names) for (const n of o.names) if (!ALL_NAMES.has(n)) console.warn(`! ${segKey}: '${n}' 이(가) 원본에 없음`);
-      return { ...(o.label ? { label: o.label } : {}), ...(o.loop ? { loop: true } : {}), stations };
+      for (const n of [...(o.closed ?? []), ...(o.cut ?? [])])
+        if (!stations.includes(n)) console.warn(`! ${segKey}: 미개통 표시할 '${n}' 이(가) 갈래에 없음`);
+      return {
+        ...(o.label ? { label: o.label } : {}),
+        ...(o.loop ? { loop: true } : {}),
+        ...(o.dirs ? { dirs: o.dirs } : {}),
+        stations,
+        ...(o.closed ? { closed: o.closed } : {}),
+        ...(o.cut ? { cut: o.cut } : {}),
+        ...(o.note ? { note: o.note } : {}),
+      };
     });
   }
 
@@ -274,6 +330,17 @@ for (const r of routes) {
   s.rows.push(r);
   if (r.sarea_nm) s.regions[r.sarea_nm] = (s.regions[r.sarea_nm] ?? 0) + 1;
 }
+if (args.includes('--dump')) {
+  const q = args[args.indexOf('--dump') + 1] ?? '';
+  for (const s of segments.values()) {
+    if (!s.key.includes(q)) continue;
+    const rows = [...s.rows].sort((a, b) => a.sttn_seq - b.sttn_seq || Number(a.sttn_id) - Number(b.sttn_id));
+    console.log(`\n${s.key} (${Object.keys(s.regions).join(',')}) ${rows.length}행`);
+    console.log(rows.map((r) => `${r.sttn_seq}:${displayName(r.sttn_nm, s.key)}#${r.sttn_id}`).join(' '));
+  }
+  process.exit(0);
+}
+
 // 보정이 다른 구간을 이어 붙이거나 빌려 쓰므로, 필요한 구간을 그때그때 먼저 만든다
 const segRuns = (k) => {
   const s = segments.get(k);
@@ -336,6 +403,35 @@ for (const [k, wanted] of [...lineStations].sort()) {
   }
   report.push({ k, segs: chosen.map((s) => s.key).join(', ') || '(없음)', missing });
 }
+
+// 빠른 환승 데이터와 상관없이 원본의 모든 구간을 노선도에 싣는다.
+// - OVERRIDES 가 이어 붙인 구간, 이미 고른 구간과 역이 모두 겹치는 구간(운영기관만 다른 중복)은 건너뜀
+// - 빠른 환승 데이터에 없는 노선(GTX-A, 서해선 등)은 노선도만 있는 노선으로 추가 (spots: false)
+const SEGMENT_REGION = { '1|대경선': '대구권' }; // 원본 권역 표기가 '부산·울산권,대구권' 으로 섞여 있음
+const segRegion = (s) => SEGMENT_REGION[s.key] ?? s.region;
+const used = new Set(Object.values(lines).flatMap((l) => l.segments));
+for (const o of Object.values(OVERRIDES).flat()) {
+  for (const p of o.parts ?? []) if (p.seg) used.add(p.seg);
+  for (const k of o.append ?? []) used.add(k);
+}
+const leftovers = [];
+for (const s of segments.values()) {
+  if (used.has(s.key)) continue;
+  const k = `${segRegion(s)}\t${s.name}`;
+  const line = lines[k];
+  const have = new Set(line?.runs.flatMap((r) => r.stations.map(stationKey)) ?? []);
+  if (line && [...s.keys].every((x) => have.has(x))) continue; // 중복 구간
+  if (line) {
+    // 같은 노선인데 이어 붙이는 법을 모르는 구간: 따로 갈래로 붙이고 알림 (OVERRIDES 로 이어 붙일 것)
+    line.segments.push(s.key);
+    line.runs.push(...s.runs);
+    leftovers.push(`${k.replace('\t', ' ')} ← ${s.key} (따로 붙임, OVERRIDES 로 잇기 권장)`);
+    continue;
+  }
+  lines[k] = { region: segRegion(s), segments: [s.key], runs: s.runs, spots: false };
+  leftovers.push(`${k.replace('\t', ' ')} ← ${s.key} (빠른 환승 데이터 없음, 노선도만)`);
+}
+if (leftovers.length) console.log(`\n빠른 환승 데이터 밖의 구간\n- ${leftovers.join('\n- ')}`);
 
 // 검증: "환승 후 다음 역"이 노선도에서 환승역의 이웃인지
 const neighbors = (line) => {
