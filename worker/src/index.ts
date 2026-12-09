@@ -2,6 +2,7 @@
  * 국토교통부_철도역 빠른 환승 정보 (공공데이터포털 15151816) 프록시.
  *
  * - serviceKey 는 Worker secret(SERVICE_KEY)에만 존재 → 프런트 번들에 노출되지 않음
+ *   (웹의 VITE_ 변수는 번들에 공개되므로 키를 두지 않는다. 오류 응답·로그에도 키를 싣지 않는다)
  * - 원본 API 는 page/perPage 만 지원하므로 전체를 받아 정규화한 뒤 캐시
  * - 스냅샷이 바뀌면 uddi 경로와 필드명이 달라질 수 있어 DATASET_UDDI(var)와 normalize()로 흡수
  */
@@ -74,6 +75,22 @@ export function decodeServiceKey(key: string): string {
   }
 }
 
+class UpstreamError extends Error {
+  constructor(readonly status: number) {
+    super(`upstream ${status}`);
+  }
+}
+
+/** 로그·응답에 인증키(원문/디코딩/인코딩 형태)가 섞이지 않게 가림 */
+export function redact(text: string, env: Pick<Env, 'SERVICE_KEY'>): string {
+  const raw = env.SERVICE_KEY?.trim();
+  if (!raw) return text;
+  const decoded = decodeServiceKey(raw);
+  let out = text;
+  for (const k of new Set([raw, decoded, encodeURIComponent(decoded)])) out = out.split(k).join('***');
+  return out;
+}
+
 async function fetchPage(env: Env, page: number) {
   const url = new URL(API_BASE + env.DATASET_UDDI);
   url.searchParams.set('page', String(page));
@@ -84,7 +101,10 @@ async function fetchPage(env: Env, page: number) {
 
   const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
   if (!res.ok) {
-    throw new Error(`upstream ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    // 원본 응답 본문은 로그에만 남기고(키는 가림) 브라우저에는 상태 코드만 보낸다
+    const body = (await res.text()).slice(0, 200);
+    console.error(`upstream ${res.status}: ${redact(body, env)}`);
+    throw new UpstreamError(res.status);
   }
   return (await res.json()) as { totalCount: number; currentCount: number; data: Raw[] };
 }
@@ -158,7 +178,10 @@ export default {
         cached = json(payload, 200, { 'Cache-Control': `public, max-age=${ttl}` });
         ctx.waitUntil(cache.put(cacheKey, cached.clone()));
       } catch (e) {
-        return json({ error: String(e) }, 502, cors);
+        // 예외 메시지에 요청 URL(?serviceKey=...)이 들어갈 수 있어 그대로 내보내지 않는다
+        if (!(e instanceof UpstreamError)) console.error(redact(String(e), env));
+        const error = e instanceof UpstreamError ? `upstream ${e.status}` : 'upstream fetch failed';
+        return json({ error }, 502, cors);
       }
     }
 

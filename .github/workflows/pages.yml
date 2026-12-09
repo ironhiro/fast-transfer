@@ -33,6 +33,7 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
           # Repo Settings → Variables 에 Worker 주소 등록 (예: https://subway-transfer-api.<계정>.workers.dev)
+          # VITE_ 변수는 번들에 공개되므로 secrets.* 를 여기 넣지 말 것. 인증키는 Worker secret 에만 둔다
           VITE_API_BASE: ${{ vars.VITE_API_BASE }}
       - uses: actions/upload-pages-artifact@v3
         with:
