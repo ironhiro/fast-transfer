@@ -145,6 +145,12 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
   display: grid; gap: 12px; margin: 8px 0 8px; padding: 12px 14px; border-radius: 16px; background: var(--surface);
   animation: open 340ms cubic-bezier(.2, .7, .2, 1) both; transform-origin: top;
 }
+.self-spots { margin-top: 4px; }
+.self-spots > summary { list-style: none; cursor: pointer; width: fit-content; }
+.self-spots > summary::-webkit-details-marker { display: none; }
+.self-spots > summary .tag { display: inline-block; }
+.self-spots > summary:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: 999px; }
+.self-spots[open] > summary .tag { background: var(--fg); color: var(--surface); }
 .dir-head { font-size: 0.75rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
 .dir-row { display: grid; gap: 6px; padding: 8px 0 0; }
 .dir-head + .dir-row { padding-top: 0; }

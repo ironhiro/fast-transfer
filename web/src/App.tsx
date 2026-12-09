@@ -237,6 +237,11 @@ function LineColumn({
   }, [items, lineKey]);
 
   const outByStation = useMemo(() => groupBy(outgoing, (r) => stationKey(r.station)), [outgoing]);
+  // 같은 노선 안에서 본선 ↔ 지선 갈아타기 (예: 2호선 신도림 본선 ↔ 신정지선). 다른 노선을 고르지 않아도 늘 보여 줌
+  const selfByStation = useMemo(
+    () => groupBy(items.filter((r) => fromKey(r) === lineKey && toKey(r) === lineKey), (r) => stationKey(r.station)),
+    [items, lineKey],
+  );
   const inStations = useMemo(() => new Set(incoming.map((r) => stationKey(r.station))), [incoming]);
 
   // 노선도가 없거나, 환승역이 노선도에 없을 때 대비
@@ -265,9 +270,13 @@ function LineColumn({
   }, [target, outgoing]);
 
   let n = 0;
+  const selfShown = new Set<string>();
   const station = (name: string, extra?: React.ReactNode) => {
     const k = stationKey(name);
     const out = outByStation.get(k);
+    const self = selfByStation.get(k);
+    const showSelf = !!self && !selfShown.has(k);
+    if (showSelf) selfShown.add(k);
     const cls = ['st', transferable.has(k) && 'is-transfer', out && 'is-out', inStations.has(k) && 'is-in']
       .filter(Boolean)
       .join(' ');
@@ -289,6 +298,7 @@ function LineColumn({
             )}
           </span>
           {out && <Spots rows={out} />}
+          {showSelf && <SelfSpots rows={self!} runs={runs} />}
           {extra}
         </div>
       </li>
@@ -333,17 +343,46 @@ function LineColumn({
   );
 }
 
+/* ---------- 같은 노선 안 갈아타기 (본선 ↔ 지선) ---------- */
+
+function SelfSpots({ rows, runs }: { rows: Transfer[]; runs: { label?: string; stations: string[] }[] }) {
+  const has = (run: { stations: string[] }, st: string) => run.stations.some((s) => stationKey(s) === stationKey(st));
+  const here = runs.filter((run) => has(run, rows[0].station));
+  const labels = here.map((run) => run.label).filter(Boolean) as string[];
+  // 방향 정보가 없는 행은 타고 온 열차의 종착역이 없는 갈래로 갈아타는 것
+  const fallback = (r: Transfer) => {
+    const to = here.filter((run) => !has(run, r.terminus)).map((run) => run.label).filter(Boolean);
+    return to.length ? withRo(to.join(' · ')) : '';
+  };
+  return (
+    <details className="self-spots">
+      <summary>
+        <span className="tag">⇄ {labels.length > 1 ? labels.join(' ↔ ') : '같은 노선'} 갈아타기</span>
+      </summary>
+      <Spots rows={rows} fallback={fallback} />
+    </details>
+  );
+}
+
+/** '지선' → '지선으로', '본선(순환)' → '본선(순환)으로'. 받침이 없거나 ㄹ이면 '로' */
+function withRo(word: string): string {
+  const last = word.replace(/[^가-힣]+$/, '').slice(-1);
+  const code = last ? last.charCodeAt(0) - 0xac00 : -1;
+  const jong = code >= 0 && code < 11172 ? code % 28 : 0;
+  return word + (jong === 0 || jong === 8 ? '로' : '으로');
+}
+
 /* ---------- 빠른 환승 자리: 이 노선의 방면 × 갈아탄 노선의 방향 ---------- */
 
 /** 갈아탄 뒤 방향 문구: "종각 방향", 환승기점이 다르면 "(청량리 방면)" 덧붙임 */
-function towardText(rs: Transfer[]): string {
+function towardText(rs: Transfer[], fallback?: (r: Transfer) => string): string {
   const next = rs[0].toNextStation;
   const base = rs.find((r) => r.transferBase)?.transferBase ?? '';
-  if (!next) return base ? `${base} 방면` : '방향 정보 없음';
+  if (!next) return base ? `${base} 방면` : fallback?.(rs[0]) || '방향 정보 없음';
   return base && stationKey(base) !== stationKey(next) ? `${next} 방향 (${base} 방면)` : `${next} 방향`;
 }
 
-function Spots({ rows }: { rows: Transfer[] }) {
+function Spots({ rows, fallback }: { rows: Transfer[]; fallback?: (r: Transfer) => string }) {
   const byTerminus = groupBy(rows, (r) => r.terminus);
   const terms = [...byTerminus.keys()].sort(emptyLast);
   return (
@@ -356,7 +395,7 @@ function Spots({ rows }: { rows: Transfer[] }) {
           const rs = byNext.get(key)!;
           const cells = uniqueSpots(rs).join(' ');
           if (!byCells.has(cells)) byCells.set(cells, []);
-          byCells.get(cells)!.push(towardText(rs));
+          byCells.get(cells)!.push(towardText(rs, fallback));
         }
         return (
           <div className="dir" key={t}>
