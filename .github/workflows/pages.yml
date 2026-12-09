@@ -22,10 +22,12 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          # 항상 최신 LTS (새 LTS 가 나오면 자동으로 따라감)
+          node-version: lts/*
+          check-latest: true
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
@@ -35,7 +37,7 @@ jobs:
           # Repo Settings → Variables 에 Worker 주소 등록 (예: https://subway-transfer-api.<계정>.workers.dev)
           # VITE_ 변수는 번들에 공개되므로 secrets.* 를 여기 넣지 말 것. 인증키는 Worker secret 에만 둔다
           VITE_API_BASE: ${{ vars.VITE_API_BASE }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
   deploy:
@@ -46,4 +48,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

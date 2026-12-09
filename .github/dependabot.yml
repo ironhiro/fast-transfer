@@ -1,0 +1,7 @@
+# 워크플로가 쓰는 GitHub Actions 를 새 메이저 버전이 나오면 PR 로 올려 준다
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
