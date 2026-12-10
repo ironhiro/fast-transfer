@@ -29,6 +29,8 @@ export type ReportDraft =
       car?: number;
       door?: number;
     }
+  | { kind: 'exit'; lineKey: string; station: string; context: string; terminus: Choice[] }
+  | { kind: 'walk'; fromKey: string; toKey: string; station: string; context: string; minutes?: number }
   | { kind: 'status'; lineKey: string; station: string; context: string; closed?: boolean; cut?: boolean }
   | { kind: 'other'; lineKey?: string; station?: string; context?: string };
 
@@ -93,6 +95,9 @@ function loadTurnstile(): Promise<TurnstileApi> {
 
 /* ---------- 양식 ---------- */
 
+/** 출구 번호: 3, 3-1 */
+const EXIT_RE = /^\d{1,2}(-\d{1,2})?$/;
+
 const split = (key: string) => {
   const [region, line] = key.split('\t');
   return { region, line };
@@ -104,10 +109,12 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
   const [token, setToken] = useState('');
   const [captchaError, setCaptchaError] = useState(false);
   const [message, setMessage] = useState('');
-  const [terminus, setTerminus] = useState(draft.kind === 'spot' ? (draft.terminus[0]?.value ?? '') : '');
+  const [terminus, setTerminus] = useState(draft.kind === 'spot' || draft.kind === 'exit' ? (draft.terminus[0]?.value ?? '') : '');
   const [toNext, setToNext] = useState(draft.kind === 'spot' ? (draft.toNext[0]?.value ?? '') : '');
   const [car, setCar] = useState(draft.kind === 'spot' && draft.car ? String(draft.car) : '');
   const [door, setDoor] = useState(draft.kind === 'spot' && draft.door ? String(draft.door) : '');
+  const [exit, setExit] = useState('');
+  const [minutes, setMinutes] = useState(draft.kind === 'walk' && draft.minutes ? String(draft.minutes) : '');
   const [opened, setOpened] = useState(true); // status: 역이 열렸는지
   const [runs, setRuns] = useState(true); // status: 다음 역까지 운행하는지
   const [state, setState] = useState<{ sending?: boolean; error?: string; done?: { number?: number; url?: string; dryRun?: boolean } }>({});
@@ -137,13 +144,19 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
     };
   }, []);
 
-  const lineKey = draft.kind === 'spot' ? draft.fromKey : draft.lineKey;
+  const lineKey = draft.kind === 'spot' || draft.kind === 'walk' ? draft.fromKey : draft.lineKey;
   const carN = Number(car);
   const doorN = Number(door);
+  const minutesN = Number(minutes);
+  const spotOk = Number.isInteger(carN) && carN >= 1 && carN <= 20 && Number.isInteger(doorN) && doorN >= 1 && doorN <= 6;
   const valid =
     draft.kind === 'spot'
-      ? Number.isInteger(carN) && carN >= 1 && carN <= 20 && Number.isInteger(doorN) && doorN >= 1 && doorN <= 6
-      : draft.kind === 'other'
+      ? spotOk
+      : draft.kind === 'exit'
+        ? spotOk && EXIT_RE.test(exit.trim())
+        : draft.kind === 'walk'
+          ? Number.isInteger(minutesN) && minutesN >= 1 && minutesN <= 60
+          : draft.kind === 'other'
         ? message.trim().length > 0
         : true;
 
@@ -166,6 +179,11 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
         car: carN,
         door: doorN,
       };
+    } else if (draft.kind === 'exit') {
+      payload = { kind: 'exit', ...split(draft.lineKey), station: draft.station, terminus, exit: exit.trim(), car: carN, door: doorN };
+    } else if (draft.kind === 'walk') {
+      const to = split(draft.toKey);
+      payload = { kind: 'walk', ...split(draft.fromKey), station: draft.station, toRegion: to.region, toLine: to.line, minutes: minutesN };
     } else if (draft.kind === 'status') {
       const { region, line } = split(draft.lineKey);
       payload = {
@@ -242,10 +260,26 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
               </p>
             )}
 
-            {draft.kind === 'spot' && (
+            {draft.kind === 'walk' && (
+              <>
+                <label className="field">
+                  <span>걸어서 걸린 시간 (분)</span>
+                  <input type="number" inputMode="numeric" min={1} max={60} value={minutes} onChange={(e) => setMinutes(e.target.value)} required />
+                </label>
+                <p className="hint">내린 승강장에서 갈아탈 승강장까지, 보통 걸음으로 걸린 시간을 적어 주세요.</p>
+              </>
+            )}
+
+            {(draft.kind === 'spot' || draft.kind === 'exit') && (
               <>
                 {select('타는 열차', draft.terminus, terminus, setTerminus)}
-                {select('갈아탄 뒤 방향', draft.toNext, toNext, setToNext)}
+                {draft.kind === 'spot' && select('갈아탄 뒤 방향', draft.toNext, toNext, setToNext)}
+                {draft.kind === 'exit' && (
+                  <label className="field">
+                    <span>출구 번호</span>
+                    <input inputMode="text" maxLength={5} placeholder="3 또는 3-1" pattern="\d{1,2}(-\d{1,2})?" value={exit} onChange={(e) => setExit(e.target.value)} required />
+                  </label>
+                )}
                 <div className="field-row">
                   <label className="field">
                     <span>칸</span>

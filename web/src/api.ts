@@ -57,7 +57,7 @@ export async function fetchTransfers(signal?: AbortSignal): Promise<TransfersRes
 
 /** Worker 의 /reports 가 받는 내용 (worker/src/report.ts 의 Report 와 같은 모양) */
 export interface ReportPayload {
-  kind: 'spot' | 'status' | 'other';
+  kind: 'spot' | 'exit' | 'walk' | 'status' | 'other';
   region: string;
   line: string;
   station: string;
@@ -67,6 +67,8 @@ export interface ReportPayload {
   toNextStation?: string;
   car?: number;
   door?: number;
+  exit?: string;
+  minutes?: number;
   closed?: boolean;
   cut?: boolean;
   message?: string;

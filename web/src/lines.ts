@@ -1,5 +1,6 @@
 import linesData from './data/lines.json';
 import fixesData from './data/fixes.json';
+import walksData from './data/walks.json';
 import type { Transfer } from './api';
 
 /** 노선도의 한 갈래 (본선, 지선 등). stations 는 순서대로 */
@@ -99,7 +100,30 @@ export interface StatusFix {
   cut?: boolean;
   issue?: number;
 }
-export type Fix = SpotFix | StatusFix;
+/** 빠른하차: 이 방면 열차에서 내려 그 출구로 나가기 가장 가까운 자리 */
+export interface ExitFix {
+  kind: 'exit';
+  region: string;
+  line: string;
+  station: string;
+  terminus: string;
+  exit: string;
+  car: number;
+  door: number;
+  issue?: number;
+}
+/** 환승 시간: 승강장에서 갈아탈 승강장까지 걸어서 걸리는 분 */
+export interface WalkFix {
+  kind: 'walk';
+  region: string;
+  line: string;
+  station: string;
+  toRegion: string;
+  toLine: string;
+  minutes: number;
+  issue?: number;
+}
+export type Fix = SpotFix | StatusFix | ExitFix | WalkFix;
 export const FIXES = (fixesData as { fixes: Fix[] }).fixes;
 
 /** scripts/build-lines.mjs 가 만든 노선별 역 순서. 키는 lineKey() */
@@ -209,6 +233,66 @@ function fixStationNames(items: Transfer[]): Transfer[] {
     if (hasStation(to, r.terminus) && hasStation(fromKey(r), r.terminus)) return { ...r, station: r.terminus };
     return r;
   });
+}
+
+/* ---------- 빠른하차 ---------- */
+
+/** 제보로 모은 이 역의 빠른하차 자리 (출구 번호 순) */
+export function exitsAt(key: string, station: string): ExitFix[] {
+  return FIXES.filter((f): f is ExitFix => f.kind === 'exit' && `${f.region}\t${f.line}` === key && stationKey(f.station) === stationKey(station)).sort(
+    (a, b) => a.exit.localeCompare(b.exit, 'ko', { numeric: true }),
+  );
+}
+
+/**
+ * 이 역에 내릴 수 있는 열차의 방면들. dirChoices 와 달리 '타는' 쪽이 아니라 '오는' 쪽이라 종점도 들어가고 시발역은 빠진다.
+ * 값은 순환선이면 그 방향의 다음 역, 아니면 그쪽 끝 역
+ */
+export function arrivalChoices(key: string, station: string): { label: string; value: string }[] {
+  const out = new Map<string, string>();
+  for (const run of DIAGRAMS[key]?.runs ?? []) {
+    const i = indexIn(run, station);
+    if (i < 0) continue;
+    const n = run.stations.length;
+    for (const d of ['f', 'b'] as const) {
+      if (!run.loop && (d === 'f' ? i === 0 : i === n - 1)) continue;
+      const value = run.loop ? run.stations[(i + (d === 'f' ? 1 : -1) + n) % n] : d === 'f' ? run.stations[n - 1] : run.stations[0];
+      const ends = stationKey(value) === stationKey(station);
+      if (!out.has(value)) out.set(value, ends ? `${run.label ? `${run.label} ` : ''}${station} 도착 열차` : `${dirLabel(run, d)} 열차`);
+    }
+  }
+  return [...out].map(([value, label]) => ({ value, label }));
+}
+
+/* ---------- 환승 시간 ---------- */
+
+interface Walk {
+  region: string;
+  line: string;
+  station: string;
+  toRegion: string;
+  toLine: string;
+  meters: number;
+  seconds: number;
+}
+const walkKey = (from: string, to: string, station: string) => `${from}|${to}|${stationKey(station)}`;
+const OFFICIAL_WALKS = new Map((walksData as { walks: Walk[] }).walks.map((w) => [walkKey(`${w.region}\t${w.line}`, `${w.toRegion}\t${w.toLine}`, w.station), w]));
+export const WALK_SOURCE = walksData as { source: string; date: string };
+
+export interface WalkTime {
+  minutes: number;
+  /** 공식 데이터의 최단 거리. 제보로 안 시간이면 없음 */
+  meters?: number;
+}
+
+/** 걸어서 갈아타는 시간: 제보 → 공식 데이터 순. 그 방향이 없으면 반대 방향 값을 쓴다 */
+export function walkTime(from: string, to: string, station: string): WalkTime | null {
+  for (const [a, b] of [[from, to], [to, from]]) {
+    const fix = FIXES.find((f): f is WalkFix => f.kind === 'walk' && walkKey(`${f.region}\t${f.line}`, `${f.toRegion}\t${f.toLine}`, f.station) === walkKey(a, b, station));
+    if (fix) return { minutes: fix.minutes };
+  }
+  const w = OFFICIAL_WALKS.get(walkKey(from, to, station)) ?? OFFICIAL_WALKS.get(walkKey(to, from, station));
+  return w ? { minutes: Math.max(1, Math.ceil(w.seconds / 60)), meters: w.meters } : null;
 }
 
 export interface LineInfo {

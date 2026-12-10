@@ -9,7 +9,7 @@
 import { json } from './http';
 import type { Env } from './index';
 
-export type ReportKind = 'spot' | 'status' | 'other';
+export type ReportKind = 'spot' | 'exit' | 'walk' | 'status' | 'other';
 
 export interface Report {
   kind: ReportKind;
@@ -23,6 +23,10 @@ export interface Report {
   toNextStation?: string;
   car?: number;
   door?: number;
+  // exit (빠른하차): 출구 번호. terminus, car, door 도 씀
+  exit?: string;
+  // walk (환승 시간): 걸어서 걸리는 분. toRegion, toLine 도 씀
+  minutes?: number;
   // status
   closed?: boolean;
   cut?: boolean;
@@ -30,7 +34,7 @@ export interface Report {
 }
 
 const MAX_BODY = 8 * 1024;
-const KIND_LABEL: Record<ReportKind, string> = { spot: '환승 자리', status: '개통 상태', other: '기타' };
+const KIND_LABEL: Record<ReportKind, string> = { spot: '환승 자리', exit: '빠른하차', walk: '환승 시간', status: '개통 상태', other: '기타' };
 
 class BadRequest extends Error {}
 
@@ -55,7 +59,7 @@ export function validateReport(raw: unknown): Report {
   if (!raw || typeof raw !== 'object') throw new BadRequest('형식이 잘못됐습니다');
   const r = raw as Record<string, unknown>;
   const kind = r.kind;
-  if (kind !== 'spot' && kind !== 'status' && kind !== 'other') throw new BadRequest('제보 종류가 잘못됐습니다');
+  if (kind !== 'spot' && kind !== 'exit' && kind !== 'walk' && kind !== 'status' && kind !== 'other') throw new BadRequest('제보 종류가 잘못됐습니다');
   const message = name(r.message, '설명', kind === 'other', 1000).replace(/\r\n/g, '\n');
   const base = {
     kind,
@@ -73,6 +77,25 @@ export function validateReport(raw: unknown): Report {
       toNextStation: name(r.toNextStation, '갈아탄 뒤 다음 역', false),
       car: int(r.car, '칸', 1, 20),
       door: int(r.door, '문', 1, 6),
+    };
+  }
+  if (kind === 'exit') {
+    const exit = name(r.exit, '출구', true, 5);
+    if (!/^\d{1,2}(-\d{1,2})?$/.test(exit)) throw new BadRequest('출구는 3 또는 3-1 처럼 적어 주세요');
+    return {
+      ...base,
+      terminus: name(r.terminus, '방면', true),
+      exit,
+      car: int(r.car, '칸', 1, 20),
+      door: int(r.door, '문', 1, 6),
+    };
+  }
+  if (kind === 'walk') {
+    return {
+      ...base,
+      toRegion: name(r.toRegion, '갈아탈 권역', true),
+      toLine: name(r.toLine, '갈아탈 노선', true),
+      minutes: int(r.minutes, '걸린 시간(분)', 1, 60),
     };
   }
   if (kind === 'status') {
@@ -106,6 +129,15 @@ export function issueFor(rep: Report): { title: string; body: string } {
     row('갈아탈 노선', `${rep.toLine} (${rep.toRegion})`);
     row('갈아탄 뒤 다음 역', rep.toNextStation || '없음');
     row('제보한 자리', `${rep.car}-${rep.door} (${rep.car}번째 칸 ${rep.door}번 문)`);
+  }
+  if (rep.kind === 'exit') {
+    row('타는 열차', `${rep.terminus} 방면`);
+    row('출구', `${rep.exit}번`);
+    row('제보한 자리', `${rep.car}-${rep.door} (${rep.car}번째 칸 ${rep.door}번 문)`);
+  }
+  if (rep.kind === 'walk') {
+    row('갈아탈 노선', `${rep.toLine} (${rep.toRegion})`);
+    row('걸어서', `${rep.minutes}분`);
   }
   if (rep.kind === 'status') {
     if (rep.closed !== undefined) row('역 상태', rep.closed ? '미개통' : '개통 (열차가 섬)');

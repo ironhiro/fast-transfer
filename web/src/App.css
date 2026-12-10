@@ -290,6 +290,19 @@ p.soon { margin: 0 18px 12px; padding: 10px 12px; border-radius: 12px; font-size
   background: var(--c); color: var(--on); font-size: 0.95rem; font-variant-numeric: tabular-nums;
 }
 
+/* ---------- 환승 시간 · 빠른하차 ---------- */
+.walk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.82rem; }
+.walk small { color: var(--muted); font-size: inherit; }
+.spots.pending { gap: 6px; }
+.spots.pending .walk .report-btn { margin-top: 0; }
+.st-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.st-btn:hover, .st-btn[aria-expanded='true'] { text-decoration: underline; text-decoration-color: var(--c); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.st-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; border-radius: 4px; }
+.exit-hint { margin: 0; padding: 8px 18px; font-size: 0.75rem; color: var(--muted); background: var(--surface); }
+.exits p { margin: 0; font-size: 0.82rem; }
+.exits .report-btn { justify-self: start; }
+.exit-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 0.85rem; }
+
 /* ---------- 움직임 ---------- */
 @keyframes col-in { from { opacity: 0; transform: translateX(32px) scale(0.98); } }
 @keyframes draw { from { transform: scaleY(0); } }

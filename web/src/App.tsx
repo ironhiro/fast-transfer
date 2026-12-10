@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { fetchTransfers, type Transfer, type TransfersResponse } from './api';
 import {
   DIAGRAM_LINKS,
@@ -18,6 +18,10 @@ import {
   dirLabel,
   loopDirName,
   dirChoices,
+  arrivalChoices,
+  exitsAt,
+  walkTime,
+  WALK_SOURCE,
   type LineInfo,
 } from './lines';
 import { LineBadge } from './LineBadge';
@@ -132,6 +136,8 @@ export default function App() {
             footer={
               <p className="source">
                 빠른 환승: 국토교통부_철도역 빠른 환승 정보
+                <br />
+                환승 시간: {WALK_SOURCE.source.replace(/ \(.*$/, '')}
                 <br />
                 제공되는 노선도는 {DIAGRAM_SOURCE.date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3')} 기준입니다.
               </p>
@@ -276,6 +282,8 @@ function LineColumn({
   onRemove: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
+  /** 빠른하차를 펼친 역 ('갈래-역') */
+  const [openExit, setOpenExit] = useState('');
 
   // 이 노선에서 다른 노선으로 갈아탈 수 있는 역 (노선도에서 표시만)
   const transferable = useMemo(() => {
@@ -385,6 +393,8 @@ function LineColumn({
     // 이 역에서 갈라지는 뒤쪽 갈래
     const branchesHere = ri >= 0 ? forks.flatMap((f, bi) => (f && bi > ri && f.at === k && !forkShown.has(bi) ? [bi] : [])) : [];
     for (const bi of branchesHere) forkShown.add(bi);
+    const exitId = ri >= 0 && diagram ? `${ri}-${k}` : '';
+    const exitOpen = !!exitId && openExit === exitId;
     const cls = ['st', transferable.has(k) && 'is-transfer', (out || pOut) && 'is-out', isIn && 'is-in', branchesHere.length && 'is-fork', run?.cut?.includes(name) && 'link-cut']
       .filter(Boolean)
       .join(' ');
@@ -393,7 +403,13 @@ function LineColumn({
         <span className="dot" aria-hidden />
         <div className="st-main">
           <span className="st-name">
-            {name}
+            {exitId ? (
+              <button type="button" className="st-btn" aria-expanded={exitOpen} title="빠른하차 보기" onClick={() => setOpenExit(exitOpen ? '' : exitId)}>
+                {name}
+              </button>
+            ) : (
+              name
+            )}
             {isIn && prevKey && (
               <em className="tag" style={lineVars(prevKey)}>
                 ← {prevLabel}
@@ -405,9 +421,11 @@ function LineColumn({
               </em>
             )}
           </span>
-          {out && <Spots rows={out} />}
+          {exitOpen && <ExitPanel lineKey={lineKey} station={name} />}
+          {out && nextKey && <Spots rows={out} head={<WalkLine from={lineKey} to={nextKey} station={name} toLabel={nextLabel ?? ''} />} />}
           {pOut && (
             <div className="spots pending">
+              {nextKey && <WalkLine from={lineKey} to={nextKey} station={name} toLabel={nextLabel ?? ''} />}
               <p>빠른 환승 정보는 추후 제공 예정이에요.</p>
               {nextKey && (
                 <ReportButton
@@ -461,6 +479,7 @@ function LineColumn({
           ×
         </button>
       </h2>
+      {diagram && !nextKey && <p className="exit-hint">내릴 역을 누르면 출구와 가까운 칸이 나와요.</p>}
       <div className="col-body" ref={bodyRef}>
         {!diagram && <p className="muted pad">노선도 정보가 없어 환승역만 보여드려요.</p>}
         {info?.pending && <p className="soon pad">이 노선의 빠른 환승 정보는 추후 제공 예정이에요. 지금은 노선도와 갈아탈 수 있는 역만 보여드려요.</p>}
@@ -675,6 +694,56 @@ function withRo(word: string): string {
   return word + (jong === 0 || jong === 8 ? '로' : '으로');
 }
 
+/* ---------- 환승 시간 ---------- */
+
+/** 걸어서 갈아타는 시간. 모르면 제보를 받는다 */
+function WalkLine({ from, to, station, toLabel }: { from: string; to: string; station: string; toLabel: string }) {
+  const w = walkTime(from, to, station);
+  return (
+    <div className="walk">
+      {w ? (
+        <span>
+          걸어서 <b>약 {w.minutes}분</b>
+          {w.meters !== undefined && <small> · 최단 {w.meters}m</small>}
+        </span>
+      ) : (
+        <>
+          <span className="muted">걷는 시간 정보 없음</span>
+          <ReportButton draft={{ kind: 'walk', fromKey: from, toKey: to, station, context: `→ ${toLabel} 환승 시간` }}>시간 제보</ReportButton>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------- 빠른하차 ---------- */
+
+/** 역 이름을 누르면 펼치는 빠른하차 자리: 방면별 출구 → 칸-문 */
+function ExitPanel({ lineKey, station }: { lineKey: string; station: string }) {
+  const exits = exitsAt(lineKey, station);
+  const choices = arrivalChoices(lineKey, station);
+  const labelOf = (t: string) => choices.find((c) => stationKey(c.value) === stationKey(t))?.label ?? `${t} 방면 열차`;
+  return (
+    <div className="spots exits">
+      {exits.length === 0 && <p className="muted">빠른하차 정보가 아직 없어요.</p>}
+      {[...groupBy(exits, (e) => e.terminus)].map(([t, list]) => (
+        <div className="dir" key={t}>
+          <div className="dir-head">{labelOf(t)}에서</div>
+          {list.map((e) => (
+            <div className="exit-row" key={e.exit}>
+              <span>{e.exit}번 출구</span>
+              <b className="cell" title={`${e.car}번째 칸 ${e.door}번 문`}>
+                {e.car}-{e.door}
+              </b>
+            </div>
+          ))}
+        </div>
+      ))}
+      <ReportButton draft={{ kind: 'exit', lineKey, station, context: '빠른하차', terminus: choices }}>빠른하차 제보</ReportButton>
+    </div>
+  );
+}
+
 /* ---------- 빠른 환승 자리: 이 노선의 방면 × 갈아탄 노선의 방향 ---------- */
 
 /** 갈아탄 뒤 방향 문구: "종각 방향", 환승기점이 다르면 "(청량리 방면)" 덧붙임 */
@@ -688,11 +757,12 @@ function towardText(rs: Transfer[], fallback?: (r: Transfer) => string): string 
   return base && stationKey(base) !== stationKey(next) ? `${next} 방향 (${base} 방면)` : `${next} 방향`;
 }
 
-function Spots({ rows, fallback }: { rows: Transfer[]; fallback?: (r: Transfer) => string }) {
+function Spots({ rows, fallback, head }: { rows: Transfer[]; fallback?: (r: Transfer) => string; head?: ReactNode }) {
   const byTerminus = groupBy(rows, (r) => r.terminus);
   const terms = [...byTerminus.keys()].sort(emptyLast);
   return (
     <div className="spots">
+      {head}
       {terms.map((t) => {
         // 갈아탄 뒤 방향마다 자리를 구하고, 자리가 같은 방향끼리 한 줄로 합침
         const byNext = groupBy(byTerminus.get(t)!, (r) => `${r.toNextStation}|${r.transferBase}`);
