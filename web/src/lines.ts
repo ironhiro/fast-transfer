@@ -1,4 +1,5 @@
 import linesData from './data/lines.json';
+import fixesData from './data/fixes.json';
 import type { Transfer } from './api';
 
 /** 노선도의 한 갈래 (본선, 지선 등). stations 는 순서대로 */
@@ -36,6 +37,27 @@ export function dirLabel(run: Run, d: 'f' | 'b'): string {
   return `${d === 'f' ? run.stations[run.stations.length - 1] : run.stations[0]} 방면`;
 }
 
+/**
+ * 제보 양식의 방향 고르기: 이 역에서 갈 수 있는 방향들.
+ * mode 'terminus' 는 타는 열차의 방면(순환선은 다음 역, 아니면 그쪽 끝 역), 'next' 는 갈아탄 뒤 다음 역
+ */
+export function dirChoices(lineKey: string, station: string, mode: 'terminus' | 'next'): { label: string; value: string }[] {
+  const out = new Map<string, string>();
+  for (const run of DIAGRAMS[lineKey]?.runs ?? []) {
+    const i = indexIn(run, station);
+    if (i < 0) continue;
+    const n = run.stations.length;
+    for (const d of ['f', 'b'] as const) {
+      const j = run.loop ? (i + (d === 'f' ? 1 : -1) + n) % n : i + (d === 'f' ? 1 : -1);
+      if (j < 0 || j >= n) continue;
+      const nb = run.stations[j];
+      const value = mode === 'next' || run.loop ? nb : d === 'f' ? run.stations[n - 1] : run.stations[0];
+      if (!out.has(value)) out.set(value, mode === 'next' ? `${dirLabel(run, d)} (${nb} 방향)` : `${dirLabel(run, d)} 열차`);
+    }
+  }
+  return [...out].map(([value, label]) => ({ value, label }));
+}
+
 /** 순환선에서 station → target 쪽으로 가는 열차의 방향 이름 (외선순환 등). 순환선이 아니면 null */
 export function loopDirName(lineKey: string, station: string, target: string): string | null {
   const run = DIAGRAMS[lineKey]?.runs.find((r) => r.dirs && indexIn(r, station) >= 0 && indexIn(r, target) >= 0);
@@ -51,8 +73,56 @@ export interface LineDiagram {
   spots?: boolean;
 }
 
+/* ---------- 제보로 검토를 마친 보정 (data/fixes.json) ---------- */
+
+/** 칸·문 자리 보정: 같은 출발 노선·역·방면·갈아탈 노선·다음 역의 자리를 바꾸거나 새로 넣음 */
+export interface SpotFix {
+  kind: 'spot';
+  region: string;
+  line: string;
+  station: string;
+  terminus: string;
+  toRegion: string;
+  toLine: string;
+  toNextStation: string;
+  car: number;
+  door: number;
+  issue?: number;
+}
+/** 개통 상태 보정: closed(역 미개통), cut(다음 역까지 운행 안 함)을 켜고 끔 */
+export interface StatusFix {
+  kind: 'status';
+  region: string;
+  line: string;
+  station: string;
+  closed?: boolean;
+  cut?: boolean;
+  issue?: number;
+}
+export type Fix = SpotFix | StatusFix;
+export const FIXES = (fixesData as { fixes: Fix[] }).fixes;
+
 /** scripts/build-lines.mjs 가 만든 노선별 역 순서. 키는 lineKey() */
-export const DIAGRAMS = (linesData as { lines: Record<string, LineDiagram> }).lines;
+export const DIAGRAMS = applyStatusFixes((linesData as { lines: Record<string, LineDiagram> }).lines);
+
+function applyStatusFixes(lines: Record<string, LineDiagram>): Record<string, LineDiagram> {
+  const toggle = (list: string[] | undefined, name: string, on: boolean | undefined) => {
+    if (on === undefined) return list;
+    const rest = (list ?? []).filter((s) => s !== name);
+    return on ? [...rest, name] : rest;
+  };
+  for (const f of FIXES) {
+    if (f.kind !== 'status') continue;
+    const d = lines[`${f.region}\t${f.line}`];
+    for (const run of d?.runs ?? []) {
+      if (!run.stations.includes(f.station)) continue;
+      run.closed = toggle(run.closed, f.station, f.closed);
+      run.cut = toggle(run.cut, f.station, f.cut);
+      if (!run.closed?.length && !run.cut?.length) delete run.note; // 모두 열리면 미개통 안내도 지움
+    }
+  }
+  return lines;
+}
 export const DIAGRAM_SOURCE = linesData as { source: string; date: string };
 
 /**
@@ -98,6 +168,41 @@ function hasStation(key: string, station: string) {
  * 환승할 노선도에 역이 없고, 종착역이 양쪽 노선도에 모두 있을 때만 종착역을 환승역으로 쓴다
  */
 export function fixTransferStations(items: Transfer[]): Transfer[] {
+  return applySpotFixes(fixStationNames(items));
+}
+
+/** 권역을 regionOf() 가 되돌려 주는 운영기관 (보정 행을 만들 때) */
+const REGION_OPERATOR: Record<string, string> = { '부산·울산권': '부산교통공사', 대구권: '대구교통공사' };
+
+function applySpotFixes(items: Transfer[]): Transfer[] {
+  let out = items;
+  for (const f of FIXES) {
+    if (f.kind !== 'spot') continue;
+    const from = `${f.region}\t${f.line}`;
+    const to = `${f.toRegion}\t${f.toLine}`;
+    const same = (a: string, b: string) => stationKey(a) === stationKey(b);
+    const hit = (r: Transfer) =>
+      fromKey(r) === from && toKey(r) === to && same(r.station, f.station) && same(r.terminus, f.terminus) && same(r.toNextStation, f.toNextStation);
+    const old = out.find(hit);
+    out = out.filter((r) => !hit(r));
+    out.push({
+      operator: old?.operator ?? REGION_OPERATOR[f.region] ?? '',
+      line: f.line,
+      station: f.station,
+      terminus: f.terminus,
+      toOperator: old?.toOperator ?? REGION_OPERATOR[f.toRegion] ?? '',
+      toLine: f.toLine,
+      toNextStation: f.toNextStation,
+      transferBase: old?.transferBase ?? '',
+      car: f.car,
+      door: f.door,
+      issue: f.issue,
+    });
+  }
+  return out;
+}
+
+function fixStationNames(items: Transfer[]): Transfer[] {
   return items.map((r) => {
     const to = toKey(r);
     if (!DIAGRAMS[to] || hasStation(to, r.station) || !r.terminus) return r;

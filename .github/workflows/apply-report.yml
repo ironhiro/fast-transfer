@@ -1,0 +1,79 @@
+name: Apply approved report
+
+# 제보 이슈에 '승인' 라벨이 붙으면 web/src/data/fixes.json 을 고치는 PR 을 만든다.
+# 라벨은 저장소 쓰기(triage 이상) 권한이 있는 사람만 붙일 수 있다. PR 병합은 사람이 직접 한다.
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: report-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.event.label.name == '승인' && github.event.issue.pull_request == null
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          check-latest: true
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # 이슈 본문은 누구나 쓸 수 있는 값이라 셸에 끼워 넣지 않고 환경 변수로만 넘긴다
+      - id: apply
+        name: Apply fix from issue body
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: node scripts/apply-report.mjs
+
+      - name: Comment failure on issue
+        if: failure() && steps.apply.outcome == 'failure'
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file report-result.md
+          gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label '승인'
+
+      # 고친 데이터로 사이트가 빌드되는지 확인 (실패하면 PR 을 만들지 않음)
+      - name: Build web
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Open pull request
+        run: |
+          branch="report/$ISSUE_NUMBER"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add web/src/data/fixes.json
+          if git diff --cached --quiet; then
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body '이미 같은 내용이 반영되어 있어 바꿀 것이 없습니다.'
+            exit 0
+          fi
+          git commit -m "제보 #$ISSUE_NUMBER 반영"
+          git push --force origin "$branch"
+          {
+            cat report-result.md
+            echo
+            echo "Closes #$ISSUE_NUMBER"
+          } > pr-body.md
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --repo "$GITHUB_REPOSITORY" --body-file pr-body.md
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "반영 PR #$existing 을 다시 만들었습니다."
+          else
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "제보 #$ISSUE_NUMBER 반영" --body-file pr-body.md)
+            gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body "반영 PR: $url"
+          fi

@@ -7,11 +7,20 @@
  * - 스냅샷이 바뀌면 uddi 경로와 필드명이 달라질 수 있어 DATASET_UDDI(var)와 normalize()로 흡수
  */
 
+import { json } from './http';
+import { handleReport } from './report';
+
 export interface Env {
   SERVICE_KEY: string;
   DATASET_UDDI: string;
   ALLOWED_ORIGINS: string; // 콤마 구분. 예: "https://user.github.io,http://localhost:5173"
   CACHE_TTL_SECONDS?: string;
+  // 제보 (/reports)
+  GITHUB_REPO?: string; // 예: "ironhiro/fast-transfer"
+  GITHUB_TOKEN?: string; // secret. 이 저장소 Issues 쓰기 권한만
+  TURNSTILE_SECRET?: string; // secret
+  REPORT_DRY_RUN?: string; // "1" 이면 이슈를 만들지 않고 만들 내용을 돌려줌 (로컬 시험용)
+  REPORT_LIMITER?: RateLimit;
 }
 
 export interface Transfer {
@@ -140,12 +149,6 @@ function corsHeaders(req: Request, env: Env): Record<string, string> {
     : {};
 }
 
-function json(data: unknown, status: number, extra: Record<string, string>) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...extra },
-  });
-}
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -155,8 +158,16 @@ export default {
     if (req.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
-        headers: { ...cors, 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' },
+        headers: {
+          ...cors,
+          'Access-Control-Allow-Methods': 'GET, POST',
+          'Access-Control-Allow-Headers': 'Content-Type',
+          'Access-Control-Max-Age': '86400',
+        },
       });
+    }
+    if (req.method === 'POST' && url.pathname === '/reports') {
+      return handleReport(req, env, cors);
     }
     if (req.method !== 'GET' || url.pathname !== '/transfers') {
       return json({ error: 'not found' }, 404, cors);

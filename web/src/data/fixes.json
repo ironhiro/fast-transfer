@@ -1,0 +1,4 @@
+{
+ "about": "사이트 제보로 검토를 마친 보정. scripts/apply-report.mjs 가 승인된 제보 이슈에서 추가한다. 직접 고쳐도 된다.",
+ "fixes": []
+}

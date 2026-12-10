@@ -17,9 +17,11 @@ import {
   direction,
   dirLabel,
   loopDirName,
+  dirChoices,
   type LineInfo,
 } from './lines';
 import { LineBadge } from './LineBadge';
+import { ReportButton, ReportProvider, type ReportDraft } from './Report';
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -65,6 +67,7 @@ export default function App() {
   const pendingBetween = (a: string, b: string) => (rowsBetween(a, b).length ? [] : (DIAGRAM_LINKS.get(a)?.get(b) ?? []));
 
   return (
+    <ReportProvider>
     <div className="app">
       <header className="top">
         <div>
@@ -80,11 +83,16 @@ export default function App() {
                 ))}
           </p>
         </div>
-        {chain.length > 0 && (
-          <button type="button" className="ghost" onClick={() => setChain([])}>
-            처음부터
-          </button>
-        )}
+        <div className="top-actions">
+          <ReportButton draft={{ kind: 'other' }} className="ghost">
+            제보하기
+          </ReportButton>
+          {chain.length > 0 && (
+            <button type="button" className="ghost" onClick={() => setChain([])}>
+              처음부터
+            </button>
+          )}
+        </div>
       </header>
 
       {error && <p className="notice">데이터를 불러오지 못했습니다: {error}</p>}
@@ -132,6 +140,7 @@ export default function App() {
         </div>
       )}
     </div>
+    </ReportProvider>
   );
 }
 
@@ -334,6 +343,18 @@ function LineColumn({
               <em className="tag closed-tag">미개통</em>
             </span>
             {run.note && noteAt(run) === name && <p className="unopened-note">{run.note}</p>}
+            <ReportButton
+              draft={{
+                kind: 'status',
+                lineKey,
+                station: name,
+                context: '개통 소식',
+                closed: true,
+                ...(run.cut?.includes(name) ? { cut: true } : {}),
+              }}
+            >
+              개통했나요? 제보
+            </ReportButton>
           </div>
         </li>
       );
@@ -371,12 +392,28 @@ function LineColumn({
           {pOut && (
             <div className="spots pending">
               <p>빠른 환승 정보는 추후 제공 예정이에요.</p>
+              {nextKey && (
+                <ReportButton
+                  draft={{
+                    kind: 'spot',
+                    fromKey: lineKey,
+                    toKey: nextKey,
+                    station: name,
+                    context: `→ ${nextLabel ?? ''} 갈아타기`,
+                    terminus: dirChoices(lineKey, name, 'terminus'),
+                    toNext: dirChoices(nextKey, name, 'next'),
+                  }}
+                >
+                  알고 계시면 자리 제보
+                </ReportButton>
+              )}
             </div>
           )}
           {self && !branchesHere.length && <SelfSpots rows={self} runs={runs} />}
           {branchesHere.map((bi) => (
             <BranchTransfers
               key={bi}
+              lineKey={lineKey}
               at={name}
               parent={runs[ri]}
               branch={runs[bi]}
@@ -481,7 +518,21 @@ function branchName(run: { label?: string; loop?: boolean }, f: Fork): string {
  * 분기역에서 본선 ↔ 지선 갈아타기. 본선은 양쪽 방향(순환선은 외선·내선순환)을 모두 보여 주고,
  * 빠른 환승 데이터에 없는 방향은 '추후 제공 예정'으로 둔다.
  */
-function BranchTransfers({ at, parent, branch, branchTitle, rows }: { at: string; parent: Run; branch: Run; branchTitle: string; rows: Transfer[] }) {
+function BranchTransfers({
+  lineKey,
+  at,
+  parent,
+  branch,
+  branchTitle,
+  rows,
+}: {
+  lineKey: string;
+  at: string;
+  parent: Run;
+  branch: Run;
+  branchTitle: string;
+  rows: Transfer[];
+}) {
   const inParent = (st: string) => !!st && stationKey(st) !== stationKey(at) && parent.stations.some((s) => stationKey(s) === stationKey(st));
   const i = parent.stations.findIndex((s) => stationKey(s) === stationKey(at));
   const n = parent.stations.length;
@@ -498,6 +549,21 @@ function BranchTransfers({ at, parent, branch, branchTitle, rows }: { at: string
 
   const parentName = parent.label ?? '본선';
   const pending = <span className="muted">추후 제공 예정</span>;
+  // 제보 양식에 채울 값: 본선 쪽 방면(순환선은 다음 역, 아니면 끝 역)과 지선 쪽 다음 역
+  const parentEnd = (d: 'f' | 'b') => (parent.loop ? neighbor(d) : d === 'f' ? parent.stations[n - 1] : parent.stations[0]);
+  const bi = branch.stations.findIndex((s) => stationKey(s) === stationKey(at));
+  const branchNext = branch.stations[bi === 0 ? 1 : branch.stations.length - 2] ?? '';
+  const draft = (context: string, terminus: { label: string; value: string }, toNext: { label: string; value: string }, rs: Transfer[]): ReportDraft => ({
+    kind: 'spot',
+    fromKey: lineKey,
+    toKey: lineKey,
+    station: at,
+    context,
+    terminus: [terminus],
+    toNext: [toNext],
+    car: rs[0]?.car ?? undefined,
+    door: rs[0]?.door ?? undefined,
+  });
   return (
     <details className="self-spots">
       <summary>
@@ -517,7 +583,17 @@ function BranchTransfers({ at, parent, branch, branchTitle, rows }: { at: string
                 <span className="toward">
                   <span>{dirLabel(parent, d)} 열차에서</span>
                 </span>
-                {rs.length ? <Cells rows={rs} /> : pending}
+                <span className="cells-line">
+                  {rs.length ? <Cells rows={rs} /> : pending}
+                  <ReportButton
+                    draft={draft(
+                      `${dirLabel(parent, d)} 열차에서 → ${branchTitle}`,
+                      { label: `${dirLabel(parent, d)} 열차`, value: rs[0]?.terminus ?? parentEnd(d) },
+                      { label: branchTitle, value: rs[0]?.toNextStation ?? branchNext },
+                      rs,
+                    )}
+                  />
+                </span>
               </div>
             );
           })}
@@ -535,7 +611,17 @@ function BranchTransfers({ at, parent, branch, branchTitle, rows }: { at: string
                     → {dirLabel(parent, d)} ({neighbor(d)} 방향)
                   </span>
                 </span>
-                {rs.length ? <Cells rows={rs} /> : pending}
+                <span className="cells-line">
+                  {rs.length ? <Cells rows={rs} /> : pending}
+                  <ReportButton
+                    draft={draft(
+                      `${branch.label ?? branchTitle} 열차에서 → ${dirLabel(parent, d)}`,
+                      { label: `${branch.label ?? branchTitle} 열차`, value: rs[0]?.terminus ?? at },
+                      { label: `${dirLabel(parent, d)} (${neighbor(d)} 방향)`, value: rs[0]?.toNextStation ?? neighbor(d) },
+                      rs,
+                    )}
+                  />
+                </span>
               </div>
             );
           })}
@@ -597,8 +683,9 @@ function Spots({ rows, fallback }: { rows: Transfer[]; fallback?: (r: Transfer) 
         for (const key of [...byNext.keys()].sort(emptyLast)) {
           const rs = byNext.get(key)!;
           const cells = uniqueSpots(rs).join(' ');
-          if (!byCells.has(cells)) byCells.set(cells, { towards: [], rows: rs });
+          if (!byCells.has(cells)) byCells.set(cells, { towards: [], rows: [] });
           byCells.get(cells)!.towards.push(towardText(rs, fallback));
+          byCells.get(cells)!.rows.push(...rs);
         }
         return (
           <div className="dir" key={t}>
@@ -610,7 +697,10 @@ function Spots({ rows, fallback }: { rows: Transfer[]; fallback?: (r: Transfer) 
                     <span key={tw}>→ {tw}</span>
                   ))}
                 </span>
-                <Cells rows={rs} />
+                <span className="cells-line">
+                  <Cells rows={rs} />
+                  <ReportButton draft={spotDraft(rs, headText(rs[0], t), fallback)} />
+                </span>
               </div>
             ))}
           </div>
@@ -618,6 +708,24 @@ function Spots({ rows, fallback }: { rows: Transfer[]; fallback?: (r: Transfer) 
       })}
     </div>
   );
+}
+
+/** 빠른 환승 자리 제보 양식: 이 줄의 방면과 갈아탄 뒤 방향들 */
+function spotDraft(rs: Transfer[], head: string, fallback?: (r: Transfer) => string): ReportDraft {
+  const r = rs[0];
+  const toNext = new Map<string, string>();
+  for (const x of rs) if (!toNext.has(x.toNextStation)) toNext.set(x.toNextStation, towardText([x], fallback));
+  return {
+    kind: 'spot',
+    fromKey: fromKey(r),
+    toKey: toKey(r),
+    station: r.station,
+    context: `${head} → ${r.toLine}`,
+    terminus: [{ label: head.replace(/에서$/, ''), value: r.terminus }],
+    toNext: [...toNext].map(([value, label]) => ({ value, label })),
+    car: r.car ?? undefined,
+    door: r.door ?? undefined,
+  };
 }
 
 /** 타고 있는 열차 방면: 순환선이면 '외선순환 (영등포구청 방면) 열차에서' */

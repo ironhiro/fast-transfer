@@ -11,6 +11,14 @@ DATASET_UDDI = "uddi:b8bda9da-3261-4363-a404-e12aa91a7b7f"
 # 배포 사이트(GitHub Pages)와 로컬 개발 서버
 ALLOWED_ORIGINS = "https://ironhiro.github.io,http://localhost:5173"
 CACHE_TTL_SECONDS = "86400"
+# 제보(/reports)를 올릴 저장소. GITHUB_TOKEN(이 저장소 Issues 쓰기만), TURNSTILE_SECRET 은 secret 으로
+GITHUB_REPO = "ironhiro/fast-transfer"
+
+# 제보: IP당 1분에 5건
+[[ratelimits]]
+name = "REPORT_LIMITER"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
 
 # SERVICE_KEY 는 secret 으로:  npx wrangler secret put SERVICE_KEY
 # 로컬 개발은 worker/.dev.vars 에  SERVICE_KEY=...  (git 제외)

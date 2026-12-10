@@ -20,6 +20,10 @@ const PUBLIC_ENV: Record<string, (v: string) => string | null> = {
       return '올바른 URL 이 아닙니다';
     }
   },
+  // Turnstile 사이트 키는 원래 공개 값. 사이트 키는 24자 안팎, 비밀 키(secret)는 35자 안팎이라
+  // 길이로 비밀 키를 잘못 넣는 일을 막는다
+  VITE_TURNSTILE_SITE_KEY: (v) =>
+    /^[0-9A-Za-z_-]{10,30}$/.test(v) ? null : '사이트 키 형식이 아닙니다 (비밀 키는 Worker secret TURNSTILE_SECRET 에)',
 };
 
 function checkPublicEnv(env: Record<string, string>) {

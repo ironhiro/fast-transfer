@@ -58,6 +58,7 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
   background: var(--surface); border: 1px solid var(--line);
 }
 .ghost:hover { border-color: var(--fg); }
+.top-actions { flex: none; display: flex; gap: 8px; }
 .notice { padding: 16px; margin: 0; }
 
 /* ---------- 가로로 이어지는 노선 카드 ---------- */
@@ -166,6 +167,48 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
   margin: 4px 0 6px; padding: 7px 10px; border-radius: 10px; font-size: 0.78rem;
   background: var(--surface); color: var(--muted);
 }
+
+/* ---------- 제보 ---------- */
+.cells-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.report-btn {
+  padding: 2px 9px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.72rem;
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+}
+.report-btn:hover { color: var(--fg); border-color: var(--fg); }
+.report-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.spots.pending .report-btn, .st.is-closed .report-btn { margin-top: 6px; }
+
+dialog.report {
+  width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 20px;
+  background: var(--surface); color: var(--fg);
+}
+dialog.report::backdrop { background: rgba(0, 0, 0, 0.55); }
+.report-form { display: grid; gap: 12px; padding: 18px 20px 20px; }
+.report-head { display: flex; align-items: center; justify-content: space-between; }
+.report-head h2 { margin: 0; font-size: 1.05rem; }
+.x.plain { color: var(--fg); background: transparent; }
+.x.plain:hover { background: var(--line); }
+.report-where { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.88rem; }
+.field { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; font-size: 0.82rem; color: var(--muted); }
+.field legend { padding: 0; margin-bottom: 4px; }
+.field input, .field select, .field textarea {
+  font: inherit; font-size: 0.95rem; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+}
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.check { display: flex; align-items: center; gap: 8px; color: var(--fg); font-size: 0.9rem; }
+.hint { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.error { margin: 0; font-size: 0.82rem; color: #e5484d; }
+.captcha { min-height: 65px; }
+.primary {
+  padding: 10px 16px; border: 0; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 700;
+  background: var(--fg); color: var(--bg);
+}
+.primary:disabled { opacity: 0.4; cursor: default; }
+.report-done { display: grid; gap: 10px; }
+.report-done p { margin: 0; }
+.report-done a { color: inherit; }
 
 /* ---------- 빠른 환승 정보 추후 제공 ---------- */
 .option .soon { font-size: 0.72rem; font-style: italic; }

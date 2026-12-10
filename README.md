@@ -46,3 +46,20 @@ node scripts/build-lines.mjs --dump 신분당선    # 그 노선의 원본 구�
 
 새 스냅샷이 올라오면 [Swagger](https://infuser.odcloud.kr/oas/docs?namespace=15151816/v1)에서 uddi 확인 후
 `wrangler.toml` 의 `DATASET_UDDI` 교체. 필드명이 바뀌면 `worker/src/index.ts` 의 `normalize()` 에 키 추가.
+
+## 제보 → 검토 → 반영
+
+1. 사이트의 "제보" 버튼(환승 자리 옆, 미개통 역, 바닥글)으로 보낸다. GitHub 계정이 필요 없다
+2. Worker `POST /reports` 가 허용 사이트·Turnstile·IP당 분당 5회 제한을 확인하고 `제보` 라벨 이슈를 연다. 본문 끝에 반영용 JSON 블록이 붙는다
+3. 검토자가 이슈를 확인하고 필요하면 JSON 블록을 고친 뒤 `승인` 라벨을 붙인다
+4. `.github/workflows/apply-report.yml` 이 `scripts/apply-report.mjs` 로 `web/src/data/fixes.json` 을 고치고 빌드를 확인한 뒤 PR 을 연다. 실패하면 이유를 이슈 댓글로 남기고 `승인` 라벨을 뗀다
+5. PR 을 직접 병합하면 Pages 가 다시 배포되고 이슈가 닫힌다
+
+`fixes.json` 은 웹이 불러올 때 원본 데이터 위에 덮어쓴다(`spot`: 같은 역·방면·다음 역 자리를 교체 또는 추가, `status`: 미개통 표시 해제). 같은 대상을 다시 제보하면 이전 보정을 바꾼다.
+
+준비물 (한 번만):
+
+- Worker secret `GITHUB_TOKEN`: fine-grained token, 이 저장소만, Issues 읽기·쓰기
+- Worker secret `TURNSTILE_SECRET` + 저장소 변수 `VITE_TURNSTILE_SITE_KEY` (Cloudflare Turnstile 위젯, 도메인 `<계정>.github.io`). 사이트 키는 공개용이라 `VITE_` 로 둬도 되지만 비밀 키는 절대 `VITE_` 로 두지 않는다
+- Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"
+- 로컬 시험: `npx wrangler dev --var TURNSTILE_SECRET:1x0000000000000000000000000000000AA --var REPORT_DRY_RUN:1` (이슈를 만들지 않고 본문만 돌려줌. 웹 dev 서버는 Turnstile 시험 키를 자동으로 씀)

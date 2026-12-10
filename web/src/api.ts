@@ -10,6 +10,8 @@ export interface Transfer {
   transferBase: string;
   car: number | null;
   door: number | null;
+  /** 제보로 보정한 행이면 그 이슈 번호 (웹에서만) */
+  issue?: number;
 }
 
 export interface TransfersResponse {
@@ -20,7 +22,7 @@ export interface TransfersResponse {
 }
 
 // 빈 문자열(저장소 변수 미설정)도 기본값으로
-const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:8787').replace(/\/+$/, '');
+export const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:8787').replace(/\/+$/, '');
 
 const TIMEOUT_MS = 20000;
 
@@ -49,4 +51,42 @@ export async function fetchTransfers(signal?: AbortSignal): Promise<TransfersRes
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
   }
+}
+
+/* ---------- 제보 ---------- */
+
+/** Worker 의 /reports 가 받는 내용 (worker/src/report.ts 의 Report 와 같은 모양) */
+export interface ReportPayload {
+  kind: 'spot' | 'status' | 'other';
+  region: string;
+  line: string;
+  station: string;
+  terminus?: string;
+  toRegion?: string;
+  toLine?: string;
+  toNextStation?: string;
+  car?: number;
+  door?: number;
+  closed?: boolean;
+  cut?: boolean;
+  message?: string;
+}
+
+export async function postReport(
+  payload: ReportPayload & { turnstileToken: string },
+): Promise<{ number?: number; url?: string; dryRun?: boolean }> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/reports`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new Error('서버에 연결하지 못했습니다');
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  return body;
 }
