@@ -85,6 +85,27 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
 .picker .col-head { justify-content: flex-start; padding-bottom: 6px; }
 .col-body { flex: 1; overflow-y: auto; padding: 12px 0 28px; position: relative; }
 
+/* ---------- 스크롤 막대: 얇고 둥근 손잡이, 바탕 없음, 화살표 없음 ----------
+   노선도 열은 노선 색, 그 밖은 글자색을 옅게. 마우스를 올리면 진해진다
+   Chrome·Edge·Safari 는 ::-webkit-scrollbar, Firefox 는 scrollbar-color */
+.track, .col-body, dialog.report { --thumb: color-mix(in srgb, var(--fg) 22%, transparent); --thumb-hover: color-mix(in srgb, var(--fg) 42%, transparent); }
+.line-col .col-body { --thumb: color-mix(in srgb, var(--c) 55%, transparent); --thumb-hover: var(--c); }
+.track::-webkit-scrollbar, .col-body::-webkit-scrollbar, dialog.report::-webkit-scrollbar { width: 10px; height: 10px; }
+.track::-webkit-scrollbar-track, .col-body::-webkit-scrollbar-track, dialog.report::-webkit-scrollbar-track { background: transparent; }
+.col-body::-webkit-scrollbar-track, dialog.report::-webkit-scrollbar-track { margin: 6px 0 14px; }
+.track::-webkit-scrollbar-track { margin: 0 12px; }
+.track::-webkit-scrollbar-thumb, .col-body::-webkit-scrollbar-thumb, dialog.report::-webkit-scrollbar-thumb {
+  background: var(--thumb); background-clip: padding-box; border: 3px solid transparent; border-radius: 999px; min-height: 40px;
+}
+.track:hover::-webkit-scrollbar-thumb, .col-body:hover::-webkit-scrollbar-thumb, dialog.report:hover::-webkit-scrollbar-thumb { background-color: var(--thumb-hover); }
+.track::-webkit-scrollbar-thumb:active, .col-body::-webkit-scrollbar-thumb:active { border-width: 2px; }
+.track::-webkit-scrollbar-button, .col-body::-webkit-scrollbar-button, dialog.report::-webkit-scrollbar-button,
+.track::-webkit-scrollbar-corner, .col-body::-webkit-scrollbar-corner { display: none; background: transparent; }
+@supports (-moz-appearance: none) {
+  .track, .col-body, dialog.report { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+  .track:hover, .col-body:hover, dialog.report:hover { scrollbar-color: var(--thumb-hover) transparent; }
+}
+
 .line-name { display: inline-flex; align-items: center; gap: 8px; }
 .line-name small { margin-left: 6px; font-size: 0.75rem; font-weight: 500; opacity: 0.8; }
 .step-no {
@@ -98,15 +119,15 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
 .x:hover { background: color-mix(in srgb, var(--on) 28%, transparent); }
 
 /* ---------- 노선 고르기 ---------- */
-.picker.start .options { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.picker.start .options { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .options { list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 8px; }
-.options li { animation: fade-up 300ms ease-out both; animation-delay: calc(var(--i) * 18ms); }
+.options li { display: grid; animation: fade-up 300ms ease-out both; animation-delay: calc(var(--i) * 18ms); }
 .group + .group { margin-top: 18px; }
 .region { margin: 0 18px 8px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
 .option {
   /* 왼쪽 칸: 노선 기호, 오른쪽 칸: 이름과 설명 */
-  display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px; align-items: center;
-  width: 100%; padding: 11px 14px; text-align: left; cursor: pointer;
+  display: grid; grid-template-columns: auto 1fr auto; column-gap: 10px; row-gap: 2px; align-items: center; align-content: center;
+  width: 100%; height: 100%; padding: 11px 14px; text-align: left; cursor: pointer;
   border: 0; border-radius: 14px;
   background: color-mix(in srgb, var(--c) var(--tint), var(--surface));
   transition: background-color 160ms ease, transform 160ms ease;
@@ -115,8 +136,13 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
 .option:active { transform: scale(0.98); }
 .option strong { display: contents; }
 .option .badge { grid-row: 1 / span 4; align-self: start; }
-.option-name { grid-column: 2; min-width: 0; font-weight: 700; line-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.option .op, .option .via, .option .soon { grid-column: 2; font-size: 0.78rem; color: var(--muted); }
+/* 긴 이름은 말줄임 대신 낱말 단위로 줄바꿈 */
+.option-name {
+  grid-column: 2; min-width: 0; min-height: 28px; display: flex; align-items: center;
+  font-weight: 700; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere;
+}
+.option .op, .option .via { grid-column: 2 / -1; font-size: 0.78rem; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .option:focus-visible, .x:focus-visible, .ghost:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .source { margin: 24px 18px 0; font-size: 0.72rem; color: var(--muted); }
 
@@ -211,7 +237,18 @@ dialog.report::backdrop { background: rgba(0, 0, 0, 0.55); }
 .report-done a { color: inherit; }
 
 /* ---------- 빠른 환승 정보 추후 제공 ---------- */
-.option .soon { font-size: 0.72rem; font-style: italic; }
+/* 노선 카드에는 한 줄 설명 대신 작은 꼬리표, 뜻은 목록 위에 한 번만 */
+.soon-tag {
+  flex: none; padding: 2px 7px; border-radius: 999px; border: 1px dashed currentColor;
+  font-size: 0.66rem; font-weight: 600; line-height: 1.3; color: var(--muted); white-space: nowrap;
+}
+.option .soon-tag { grid-column: 3; grid-row: 1; align-self: center; }
+/* 첫 노선 고르기: 기호·꼬리표 위, 이름 아래 한 줄 — 카드 높이가 모두 같다 */
+.picker.start .option { grid-template-columns: 1fr auto; row-gap: 8px; align-content: start; padding: 12px 14px; }
+.picker.start .option .badge { grid-row: 1; grid-column: 1; justify-self: start; }
+.picker.start .option .soon-tag { grid-column: 2; }
+.picker.start .option-name { grid-column: 1 / -1; grid-row: 2; min-height: 0; }
+.soon-legend { display: flex; align-items: center; gap: 6px; margin: 0 18px 10px; font-size: 0.75rem; color: var(--muted); }
 p.soon { margin: 0 18px 12px; padding: 10px 12px; border-radius: 12px; font-size: 0.8rem; background: var(--surface); color: var(--muted); }
 .spots.pending p { margin: 0; font-size: 0.82rem; color: var(--muted); }
 
@@ -263,3 +300,8 @@ p.soon { margin: 0 18px 12px; padding: 10px 12px; border-radius: 12px; font-size
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* 갈아탈 노선 고르기(좁은 칸): 기호 옆엔 이름만, 권역·'~에서 환승'은 아래 줄 전체 폭, 꼬리표는 그 줄 끝에 */
+.picker:not(.start) .option { grid-template-columns: auto 1fr; }
+.picker:not(.start) .option .badge { grid-row: 1; }
+.picker:not(.start) .option .op, .picker:not(.start) .option .via { grid-column: 1 / -1; }
+.option .via .soon-tag { display: inline-block; margin-left: 6px; vertical-align: 1px; }

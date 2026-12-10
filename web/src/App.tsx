@@ -190,6 +190,13 @@ function Picker({
   }, [items, lines, chain, last]);
 
   // 첫 단계만 권역별로 나눔
+  const isPending = (info: LineInfo) => !!(info.pending || (last && lines.get(last)?.pending));
+  const anyPending = options.some((o) => isPending(o.info));
+  const soonTag = (
+    <span className="soon-tag" title="빠른 환승 정보 추후 제공 예정">
+      준비 중<span className="sr-only"> (빠른 환승 정보 추후 제공 예정)</span>
+    </span>
+  );
   const groups = last ? [{ region: '', options }] : [...groupBy(options, (o) => o.info.region)].map(([region, options]) => ({ region, options }));
   let i = 0;
   return (
@@ -199,6 +206,11 @@ function Picker({
         {last ? '갈아탈 노선' : '타고 있는 노선'}
       </h2>
       <div className="col-body">
+        {anyPending && (
+          <p className="soon-legend">
+            <span className="soon-tag" aria-hidden="true">준비 중</span> 빠른 환승 정보 추후 제공 예정
+          </p>
+        )}
         {options.length === 0 && <p className="muted pad">이 노선에서 갈아탈 수 있는 노선 정보가 없어요.</p>}
         {groups.map((g) => (
           <div className="group" key={g.region || 'all'}>
@@ -211,9 +223,14 @@ function Picker({
                       <LineBadge lineKey={info.key} />
                       <span className="option-name">{info.name}</span>
                     </strong>
+                    {!last && isPending(info) && soonTag}
                     {last && info.region !== lines.get(last)?.region && <span className="op">{info.region}</span>}
-                    {via.length > 0 && <span className="via">{via.join(' · ')}에서 환승</span>}
-                    {(info.pending || (last && lines.get(last)?.pending)) && <span className="soon">빠른 환승 정보 추후 제공 예정</span>}
+                    {last && (via.length > 0 || isPending(info)) && (
+                      <span className="via">
+                        {via.length > 0 && `${via.join(' · ')}에서 환승`}
+                        {isPending(info) && soonTag}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
