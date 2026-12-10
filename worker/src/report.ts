@@ -108,7 +108,7 @@ export function issueFor(rep: Report): { title: string; body: string } {
     row('제보한 자리', `${rep.car}-${rep.door} (${rep.car}번째 칸 ${rep.door}번 문)`);
   }
   if (rep.kind === 'status') {
-    if (rep.closed !== undefined) row('역', rep.closed ? '미개통' : '개통 (열차가 섬)');
+    if (rep.closed !== undefined) row('역 상태', rep.closed ? '미개통' : '개통 (열차가 섬)');
     if (rep.cut !== undefined) row('다음 역까지', rep.cut ? '운행 안 함' : '운행함');
   }
   if (rep.message) lines.push('', '> ' + quiet(rep.message).replace(/\n/g, '\n> '));
