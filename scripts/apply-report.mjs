@@ -1,34 +1,26 @@
 #!/usr/bin/env node
 /**
- * 승인된 제보 이슈를 web/src/data/fixes.json 에 반영한다. (.github/workflows/apply-report.yml 이 실행)
+ * 승인된 제보 이슈를 shared/data/fixes.json 에 반영한다. (.github/workflows/apply-report.yml 이 실행)
  *
  *   ISSUE_NUMBER=12 ISSUE_BODY="$(...)" node scripts/apply-report.mjs
  *
  * - 이슈 본문의 마지막 ```json 블록을 읽는다 (검토자가 고쳤으면 고친 내용)
- * - 노선·역이 노선도(web/src/data/lines.json)에 있는지, 칸·문 범위가 맞는지 확인
+ * - 노선·역이 노선도(shared/data/lines.json)에 있는지, 칸·문 범위가 맞는지 확인
  * - 종류: spot(환승 자리), exit(빠른하차), walk(환승 시간), status(개통 상태)
  * - 같은 대상(노선·역·방면·갈아탈 노선·다음 역 등)의 이전 보정은 새 것으로 바꿈
  * - 실패하면 이유를 report-result.md 에 쓰고 exit 1 (워크플로가 이슈 댓글로 남김)
  *
  * 이슈 본문은 누구나 쓸 수 있는 입력이므로 셸에 넣지 않고 환경변수로만 받는다.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import { FIXES_JSON, LINES_JSON, REPORT_RESULT_MD, REPORT_RULES_JSON, readJson } from './lib/paths.mjs';
+import { stationKey } from './lib/station.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const FIXES = resolve(ROOT, 'web/src/data/fixes.json');
-const LINES = resolve(ROOT, 'web/src/data/lines.json');
-const RESULT = resolve(ROOT, 'report-result.md');
-/** 칸·문·분 범위, 글자 수, 출구 형식 (Worker·웹 양식과 같은 규칙) */
-const RULES = JSON.parse(readFileSync(resolve(ROOT, 'web/src/data/report-rules.json'), 'utf8'));
+const FIXES = FIXES_JSON;
+const RESULT = REPORT_RESULT_MD;
+/** 칸·문·분 범위, 글자 수, 출구 형식 (Worker·웹 양식과 같은 shared/report-rules.json) */
+const RULES = readJson(REPORT_RULES_JSON);
 const EXIT_RE = new RegExp(RULES.exit.pattern);
-
-const stationKey = (n) => {
-  let s = String(n).replace(/\(.*?\)/g, '').replace(/[\s.·]/g, '');
-  if (s.length > 2 && s.endsWith('역')) s = s.slice(0, -1);
-  return s;
-};
 
 function fail(msg) {
   writeFileSync(RESULT, `제보를 자동으로 반영하지 못했습니다.\n\n- ${msg}\n\n본문의 JSON 블록을 고친 뒤 \`승인\` 라벨을 떼었다가 다시 붙이면 다시 시도합니다.\n`);
@@ -49,7 +41,7 @@ try {
   fail(`JSON 을 읽지 못했습니다: ${e.message}`);
 }
 
-const lines = JSON.parse(readFileSync(LINES, 'utf8')).lines;
+const lines = readJson(LINES_JSON).lines;
 const str = (v, field, required = true) => {
   if (v === undefined || v === null || v === '') {
     if (required) fail(`${field} 이(가) 비어 있습니다`);
@@ -147,7 +139,7 @@ const target = (f) => {
   if (f.kind === 'walk') base.push(f.toRegion, f.toLine);
   return base.join('|');
 };
-const data = JSON.parse(readFileSync(FIXES, 'utf8'));
+const data = readJson(FIXES);
 const replaced = data.fixes.filter((f) => target(f) === target(fix)).map((f) => f.issue);
 data.fixes = data.fixes.filter((f) => target(f) !== target(fix));
 data.fixes.push({ ...fix, issue });

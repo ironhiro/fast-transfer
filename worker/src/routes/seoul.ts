@@ -4,46 +4,38 @@
  * - GET /schedule?line=2호선&station=강남&day=평일 : 열차시간표(15143847). 그 역의 양방향 열차를 하루 캐시
  * - GET /fastexit?line=2호선&station=강남          : 빠른하차정보(15143840). 계단·에스컬레이터·엘리베이터와 가까운 칸
  *
- * 노선·역은 노선도(web/src/data/lines.json)에 있는 것만 받는다. 아무 이름으로나 원본을 불러 캐시를 비켜 가지 못하게
+ * 노선·역은 노선도(shared/data/lines.json)에 있는 것만 받는다. 아무 이름으로나 원본을 불러 캐시를 비켜 가지 못하게
  */
-import linesData from '../../web/src/data/lines.json';
-import seoulData from '../../web/src/data/seoul.json';
-import { LOG_SNIPPET, PER_PAGE, cached, json, toBrowser } from './http';
-import { decodeServiceKey, redact, type Env } from './index';
-
-const BASE = 'https://apis.data.go.kr/B553766';
-/** 정상 응답의 resultCode (resultMsg: NORMAL_CODE) */
-const NORMAL_CODE = '00';
-
-/**
- * 시간표·빠른하차가 있는 노선과 역 이름 대응 (웹 web/src/Seoul.tsx 와 같은 파일).
- * schedule: 노선도 노선명 → 시간표 노선명. 여기 없는 노선은 시간표가 없다 (경의중앙·우이신설·김포골드라인 등)
- * fastExit: 빠른하차정보가 있는 노선 (서울교통공사 1~8호선)
- * stationAliases: 노선 → { 노선도 역명(stationKey) → 원본 역명 }. 7호선은 원본이 '이수', 노선도는 '총신대입구(이수)'
- */
-const SCHEDULE_LINES: Record<string, string> = seoulData.schedule;
-const FASTEXIT_LINES = new Set(seoulData.fastExit);
-const DIAGRAM_TO_API: Record<string, Record<string, string>> = seoulData.stationAliases;
-const API_TO_DIAGRAM: Record<string, string> = Object.fromEntries(
-  Object.values(DIAGRAM_TO_API).flatMap((m) => Object.entries(m).map(([ours, api]) => [api, ours])),
-);
-/** 이 시각(시) 전은 전날 운행. 원본은 자정 넘은 열차를 00:xx 로도 적는다 */
-const SERVICE_DAY_START_HOUR = seoulData.serviceDayStartHour;
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-/** 한 번에 받는 쪽 수 상한: 시간표는 역·방향마다 수백 건, 빠른하차는 전체 약 2,400건 */
-const SCHEDULE_MAX_PAGES = 10;
-const FASTEXIT_MAX_PAGES = 5;
-
-export const stationKey = (name: string) => {
-  let n = name.replace(/\(.*?\)/g, '').replace(/[\s.·]/g, '');
-  if (n.length > 2 && n.endsWith('역')) n = n.slice(0, -1);
-  return n;
-};
+import linesData from '@shared/data/lines.json';
+import {
+  API_TO_DIAGRAM,
+  DAY_TYPES,
+  DIAGRAM_TO_API,
+  FASTEXIT_LINES,
+  FASTEXIT_MAX_PAGES,
+  HOURS_PER_DAY,
+  KST_OFFSET_MS,
+  LOG_SNIPPET,
+  LOOP_DIRS,
+  LOOP_LINE,
+  METRO_REGION,
+  NORMAL_CODE,
+  PER_PAGE,
+  SCHEDULE_LINES,
+  SCHEDULE_MAX_PAGES,
+  SEOUL_API,
+  SERVICE_DAY_START_HOUR,
+  UP_DOWN,
+} from '../constants';
+import type { Cors, Env } from '../env';
+import { cached, json, toBrowser } from '../lib/http';
+import { decodeServiceKey, redact } from '../lib/serviceKey';
+import { stationKey } from '../lib/station';
 
 /** 수도권 노선 → 역 이름(stationKey) */
 const STATIONS = new Map<string, Set<string>>(
   Object.entries((linesData as { lines: Record<string, { region: string; runs: { stations: string[] }[] }> }).lines)
-    .filter(([, d]) => d.region === '수도권')
+    .filter(([, d]) => d.region === METRO_REGION)
     .map(([k, d]) => [k.split('\t')[1], new Set(d.runs.flatMap((r) => r.stations.map(stationKey)))]),
 );
 
@@ -55,7 +47,7 @@ type Item = Record<string, string | null | undefined>;
 async function fetchItems(env: Env, path: string, params: Record<string, string>, maxPages: number): Promise<Item[]> {
   const out: Item[] = [];
   for (let page = 1; page <= maxPages; page++) {
-    const url = new URL(`${BASE}/${path}`);
+    const url = new URL(`${SEOUL_API}/${path}`);
     for (const [k, v] of Object.entries({ ...params, dataType: 'JSON', numOfRows: String(PER_PAGE), pageNo: String(page) })) url.searchParams.set(k, v);
     url.searchParams.set('serviceKey', decodeServiceKey(env.SERVICE_KEY));
     const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
@@ -101,7 +93,7 @@ function hhmm(t: string | null | undefined): string {
   const m = /^(\d\d):(\d\d)/.exec(t ?? '');
   if (!m) return '';
   const h = Number(m[1]);
-  return `${String(h < SERVICE_DAY_START_HOUR ? h + 24 : h).padStart(2, '0')}:${m[2]}`;
+  return `${String(h < SERVICE_DAY_START_HOUR ? h + HOURS_PER_DAY : h).padStart(2, '0')}:${m[2]}`;
 }
 
 /** 한국 시각 "YYYY-MM-DD HH:MM:SS" */
@@ -112,7 +104,7 @@ const kstDate = () => kstNow().slice(0, 10);
 async function schedule(env: Env, line: string, key: string, day: string) {
   const lineNm = SCHEDULE_LINES[line];
   // 2호선은 본선·지선 모두 내선/외선으로 나뉜다
-  const dirs = line === '2호선' ? ['내선', '외선'] : ['상행', '하행'];
+  const dirs = line === LOOP_LINE ? LOOP_DIRS : UP_DOWN;
   const out = [];
   const now = kstNow();
   for (const dir of dirs) {
@@ -153,14 +145,14 @@ async function fastExit(env: Env) {
   }));
 }
 
-export async function handleSeoul(req: Request, env: Env, ctx: ExecutionContext, cors: Record<string, string>): Promise<Response> {
+export async function handleSeoul(req: Request, env: Env, ctx: ExecutionContext, cors: Cors): Promise<Response> {
   const url = new URL(req.url);
   try {
     let res: Response;
     if (url.pathname === '/schedule') {
       const { line, key } = lineAndStation(url, (l) => l in SCHEDULE_LINES);
       const day = url.searchParams.get('day') ?? '';
-      if (day !== '평일' && day !== '주말') throw new Bad('day 는 평일 또는 주말');
+      if (!DAY_TYPES.includes(day)) throw new Bad('day 는 평일 또는 주말');
       // 개정판이 바뀌는 날을 넘기지 않도록 날짜별로 캐시
       res = await cached(`schedule/v2/${line}/${key}/${day}/${kstDate()}`, ctx, () => schedule(env, line, key, day));
     } else {

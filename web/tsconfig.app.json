@@ -13,6 +13,8 @@
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "resolveJsonModule": true,
+    /* Worker·웹·스크립트가 함께 쓰는 규칙·데이터 (저장소 루트 shared/) */
+    "paths": { "@shared/*": ["../shared/*"] },
     "noEmit": true,
     "jsx": "react-jsx",
 

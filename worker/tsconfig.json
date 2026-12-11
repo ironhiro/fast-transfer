@@ -8,7 +8,9 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    // 웹·스크립트와 함께 쓰는 규칙·데이터 (저장소 루트 shared/). wrangler(esbuild)도 이 paths 를 따른다
+    "paths": { "@shared/*": ["../shared/*"] }
   },
   "include": ["src"]
 }

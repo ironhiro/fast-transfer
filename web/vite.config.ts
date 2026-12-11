@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -34,7 +35,7 @@ function checkPublicEnv(env: Record<string, string>) {
       errors.push(`${name}: 허용 목록(vite.config.ts 의 PUBLIC_ENV)에 없는 변수입니다. VITE_ 변수는 번들에 공개됩니다`);
       continue;
     }
-    if (value === '') continue; // 비어 있으면 api.ts 의 기본값을 쓴다
+    if (value === '') continue; // 비어 있으면 src/constants/api.ts 의 기본값을 쓴다
     const err = check(value);
     if (err) errors.push(`${name}: ${err}`);
   }
@@ -71,11 +72,17 @@ function noServiceKeyInBundle(): Plugin {
   };
 }
 
+/** Worker·웹·스크립트가 함께 쓰는 규칙·데이터 (저장소 루트 shared/). tsconfig.app.json 의 paths 와 같게 */
+const SHARED = fileURLToPath(new URL('../shared', import.meta.url));
+
 export default defineConfig(({ mode }) => {
   checkPublicEnv(loadEnv(mode, process.cwd(), 'VITE_'));
   return {
     // GitHub Pages serves the site under /<repo>/
     base: process.env.BASE_PATH ?? '/',
     plugins: [react(), noServiceKeyInBundle()],
+    resolve: { alias: { '@shared': SHARED } },
+    // 개발 서버가 web/ 밖에서 읽어도 되는 곳은 shared/ 뿐 (worker/.dev.vars 등은 열지 않는다)
+    server: { fs: { allow: ['.', SHARED] } },
   };
 });

@@ -3,12 +3,12 @@
  *
  * - 허용한 사이트(ALLOWED_ORIGINS)에서 온 요청만, IP당 분당 횟수 제한(REPORT_LIMITER), Turnstile 확인
  * - 이슈 본문 끝에 정해진 모양의 JSON 블록을 넣는다. 검토자가 고친 뒤 '승인' 라벨을 붙이면
- *   .github/workflows/apply-report.yml 이 그 블록으로 web/src/data/fixes.json 을 고치는 PR 을 만든다
+ *   .github/workflows/apply-report.yml 이 그 블록으로 shared/data/fixes.json 을 고치는 PR 을 만든다
  * - 연락처 등 개인정보는 받지 않는다. 저장소가 공개라 제보 내용도 공개된다
  */
-import rulesData from '../../web/src/data/report-rules.json';
-import { LOG_SNIPPET, json } from './http';
-import type { Env } from './index';
+import { EXIT_RE, GITHUB_API, GITHUB_API_VERSION, GITHUB_USER_AGENT, LOG_SNIPPET, MAX_BODY, MAX_TOKEN, REPORT_LABEL, REPORT_RULES as RULES, TURNSTILE_VERIFY_URL } from '../constants';
+import type { Cors, Env } from '../env';
+import { json } from '../lib/http';
 
 export type ReportKind = 'spot' | 'exit' | 'walk' | 'status' | 'other';
 
@@ -34,15 +34,6 @@ export interface Report {
   message?: string;
 }
 
-/** 칸·문·분 범위, 글자 수, 출구 형식 (웹 양식·scripts/apply-report.mjs 와 같은 규칙) */
-const RULES = rulesData;
-const EXIT_RE = new RegExp(RULES.exit.pattern);
-/** 요청 본문 최대 길이. 가장 긴 설명(messageMax)에 토큰과 다른 칸을 더해도 넉넉하게 */
-const MAX_BODY = 8 * 1024;
-/** Turnstile 응답 토큰 최대 길이 (문서상 2048자) */
-const MAX_TOKEN = 2048;
-const GITHUB_API_VERSION = '2022-11-28';
-const REPORT_LABEL = '제보';
 const KIND_LABEL: Record<ReportKind, string> = { spot: '환승 자리', exit: '빠른하차', walk: '환승 시간', status: '개통 상태', other: '기타' };
 
 class BadRequest extends Error {}
@@ -173,13 +164,13 @@ async function verifyTurnstile(token: string, ip: string, secret: string): Promi
   form.append('secret', secret);
   form.append('response', token);
   if (ip) form.append('remoteip', ip);
-  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+  const res = await fetch(TURNSTILE_VERIFY_URL, { method: 'POST', body: form });
   if (!res.ok) return false;
   const body = (await res.json()) as { success?: boolean };
   return body.success === true;
 }
 
-export async function handleReport(req: Request, env: Env, cors: Record<string, string>): Promise<Response> {
+export async function handleReport(req: Request, env: Env, cors: Cors): Promise<Response> {
   const dryRun = env.REPORT_DRY_RUN === '1';
   if (!env.TURNSTILE_SECRET || !env.GITHUB_REPO || (!env.GITHUB_TOKEN && !dryRun)) {
     return json({ error: '제보 기능이 아직 준비되지 않았습니다' }, 503, cors);
@@ -212,13 +203,13 @@ export async function handleReport(req: Request, env: Env, cors: Record<string, 
   const issue = issueFor(rep);
   if (dryRun) return json({ ok: true, dryRun: true, ...issue }, 200, cors);
 
-  const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/issues`, {
+  const res = await fetch(`${GITHUB_API}/repos/${env.GITHUB_REPO}/issues`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${env.GITHUB_TOKEN}`,
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': GITHUB_API_VERSION,
-      'User-Agent': 'fast-transfer-report',
+      'User-Agent': GITHUB_USER_AGENT,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ ...issue, labels: [REPORT_LABEL] }),

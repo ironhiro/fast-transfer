@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 서울교통공사_환승역거리 소요시간 정보(공공데이터포털 15044419, CSV)를 web/src/data/walks.json 으로 바꾼다.
+ * 서울교통공사_환승역거리 소요시간 정보(공공데이터포털 15044419, CSV)를 shared/data/walks.json 으로 바꾼다.
  *
  *   node scripts/build-walks.mjs <내려받은 CSV> --date 20260831
  *
@@ -9,13 +9,14 @@
  * - 소요시간은 최단 거리를 초속 1.2m 로 나눈 값. 원본의 시간이 거리와 크게 어긋나면 거리로 다시 계산한다
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { LINE_ALIASES } from './config/walk-aliases.mjs';
+import { SEC_PER_MIN, WALK_SPEED, WALK_TOLERANCE_SEC } from './constants.mjs';
+import { LINES_JSON, SHARED, WALKS_JSON, readJson, rel } from './lib/paths.mjs';
+import { stationKey } from './lib/station.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = resolve(ROOT, 'web/src/data/walks.json');
-const SPEED = 1.2; // m/s
-const TOLERANCE = 20; // 초
+const OUT = WALKS_JSON;
+/** 원본 노선이 모두 수도권 */
+const REGION = '수도권';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--date');
@@ -26,25 +27,19 @@ if (!file || !/^\d{8}$/.test(date ?? '')) {
   process.exit(1);
 }
 
-const stationKey = (n) => {
-  let s = n.replace(/\(.*?\)/g, '').replace(/[\s.·]/g, '');
-  if (s.length > 2 && s.endsWith('역')) s = s.slice(0, -1);
-  return s;
-};
-const { lines } = JSON.parse(readFileSync(resolve(ROOT, 'web/src/data/lines.json'), 'utf8'));
-
-/** 원본 노선명 → 노선도 노선명 */
-const LINE_ALIASES = { 우이신설경전철: '우이신설', 경원선: '1호선' };
-/** 원본 역명 → 노선도 역명 */
-const STATION_ALIASES = { '이수': '총신대입구' };
+const { lines } = readJson(LINES_JSON);
+/** 원본 역명 → 노선도 역명 (shared/seoul.json 의 역 이름 대응을 뒤집어서. 예: 이수 → 총신대입구) */
+const STATION_ALIASES = Object.fromEntries(
+  Object.values(readJson(`${SHARED}/seoul.json`).stationAliases).flatMap((m) => Object.entries(m).map(([ours, api]) => [api, ours])),
+);
 
 function lineName(raw) {
   const n = /^\d$/.test(raw) ? `${raw}호선` : raw;
-  for (const c of [LINE_ALIASES[n], n, n.replace(/선$/, '')]) if (c && lines[`수도권\t${c}`]) return c;
+  for (const c of [LINE_ALIASES[n], n, n.replace(/선$/, '')]) if (c && lines[`${REGION}\t${c}`]) return c;
   return null;
 }
 function stationOn(line, raw) {
-  const all = lines[`수도권\t${line}`].runs.flatMap((r) => r.stations);
+  const all = lines[`${REGION}\t${line}`].runs.flatMap((r) => r.stations);
   for (const c of [raw, STATION_ALIASES[raw]]) {
     const hit = c && all.find((s) => stationKey(s) === stationKey(c));
     if (hit) return hit;
@@ -64,7 +59,7 @@ for (const row of rows) {
   const name = line && stationOn(line, station);
   const meters = Number(metersRaw);
   const [mm, ss] = (time ?? '').split(':').map(Number);
-  if (!line || !to || !name || !Number.isFinite(meters) || !Number.isFinite(mm * 60 + ss)) {
+  if (!line || !to || !name || !Number.isFinite(meters) || !Number.isFinite(mm * SEC_PER_MIN + ss)) {
     skipped.push(row);
     continue;
   }
@@ -73,17 +68,17 @@ for (const row of rows) {
     skipped.push(`${row}  (${to}에 역이 없음)`);
     continue;
   }
-  let seconds = mm * 60 + ss;
-  const expected = Math.round(meters / SPEED);
-  if (Math.abs(seconds - expected) > TOLERANCE) {
+  let seconds = mm * SEC_PER_MIN + ss;
+  const expected = Math.round(meters / WALK_SPEED);
+  if (Math.abs(seconds - expected) > WALK_TOLERANCE_SEC) {
     recalculated.push(`${row}  → ${expected}초`);
     seconds = expected;
   }
-  walks.push({ region: '수도권', line, station: name, toRegion: '수도권', toLine: to, meters, seconds });
+  walks.push({ region: REGION, line, station: name, toRegion: REGION, toLine: to, meters, seconds });
 }
 
 const out = { source: '서울교통공사_환승역거리 소요시간 정보 (15044419)', date, walks };
 writeFileSync(OUT, `{\n "source": ${JSON.stringify(out.source)},\n "date": ${JSON.stringify(date)},\n "walks": [\n${walks.map((w) => '  ' + JSON.stringify(w)).join(',\n')}\n ]\n}\n`);
-console.log(`${walks.length}/${rows.length}건 저장 → web/src/data/walks.json`);
+console.log(`${walks.length}/${rows.length}건 저장 → ${rel(OUT)}`);
 if (recalculated.length) console.log('시간을 거리로 다시 계산:\n  ' + recalculated.join('\n  '));
 if (skipped.length) console.log('건너뜀:\n  ' + skipped.join('\n  '));
