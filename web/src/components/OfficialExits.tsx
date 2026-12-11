@@ -47,7 +47,6 @@ export function OfficialExits({ lineKey, station, reported }: { lineKey: string;
             ))}
         </div>
       ))}
-      <p className="trains-note muted">공식: 서울교통공사 빠른하차정보 (승강장에서 가까운 시설)</p>
     </>
   );
 }
