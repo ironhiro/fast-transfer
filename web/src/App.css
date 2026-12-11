@@ -318,3 +318,20 @@ p.soon { margin: 0 18px 12px; padding: 10px 12px; border-radius: 12px; font-size
 .picker:not(.start) .option .badge { grid-row: 1; }
 .picker:not(.start) .option .op, .picker:not(.start) .option .via { grid-column: 1 / -1; }
 .option .via .soon-tag { display: inline-block; margin-left: 6px; vertical-align: 1px; }
+
+/* ---------- 열차 시간표 ---------- */
+.trains { display: grid; gap: 8px; }
+.trains-title { font-size: 0.82rem; font-weight: 600; }
+.train-row { display: grid; gap: 4px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 0.82rem; }
+.train-dir { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.train-list { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.train { display: inline-flex; align-items: baseline; gap: 6px; }
+.train b { font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.train small { color: var(--muted); font-size: 0.78rem; }
+.train-last { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.train-last em { margin-left: 4px; font-style: normal; font-weight: 600; color: var(--fg); }
+.trains-note { margin: 0; font-size: 0.72rem; }
+.exit-row .cells { justify-content: flex-end; }
+.exit-row > span:first-child { flex-shrink: 0; white-space: nowrap; }
+.exits .cells { gap: 4px; }
+.exits .cell { min-width: 40px; padding: 2px 8px; font-size: 0.85rem; }

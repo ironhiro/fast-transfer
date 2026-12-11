@@ -26,6 +26,17 @@ import {
 } from './lines';
 import { LineBadge } from './LineBadge';
 import { ReportButton, ReportProvider, type ReportDraft } from './Report';
+import { OfficialExits, TrainTimes, hasFastExit } from './Seoul';
+
+/**
+ * 목록이 차례로 나타나는 애니메이션의 순번(--i) 상한. 순번 × 지연(App.css)이 길어지지 않도록
+ * 노선 고르기는 30번째(약 0.5초), 역 목록은 40번째(약 0.7초)부터 같이 나온다
+ */
+const OPTION_STAGGER_MAX = 30;
+const STATION_STAGGER_MAX = 40;
+const stagger = (i: number, max: number) => ({ '--i': Math.min(i, max) }) as CSSProperties;
+/** 역으로 스크롤할 때 칸 위쪽에 남기는 여백 */
+const SCROLL_MARGIN_PX = 12;
 
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -139,6 +150,8 @@ export default function App() {
                 <br />
                 환승 시간: {WALK_SOURCE.source.replace(/ \(.*$/, '')}
                 <br />
+                열차 시간표·빠른하차: 서울교통공사 (공공데이터포털)
+                <br />
                 제공되는 노선도는 {DIAGRAM_SOURCE.date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3')} 기준입니다.
               </p>
             }
@@ -223,7 +236,7 @@ function Picker({
             {g.region && <h3 className="region">{g.region}</h3>}
             <ul className="options">
               {g.options.map(({ info, via }) => (
-                <li key={info.key} style={{ '--i': Math.min(i++, 30) } as CSSProperties}>
+                <li key={info.key} style={stagger(i++, OPTION_STAGGER_MAX)}>
                   <button type="button" className="option" style={lineVars(info.key)} onClick={() => onPick(info.key)}>
                     <strong>
                       <LineBadge lineKey={info.key} />
@@ -321,7 +334,7 @@ function LineColumn({
   const scrollToEl = (el: Element | null | undefined) => {
     const body = bodyRef.current;
     if (!body || !(el instanceof HTMLElement)) return;
-    body.scrollTo({ top: Math.max(0, el.offsetTop - 12), behavior: reduceMotion() ? 'auto' : 'smooth' });
+    body.scrollTo({ top: Math.max(0, el.offsetTop - SCROLL_MARGIN_PX), behavior: reduceMotion() ? 'auto' : 'smooth' });
   };
   const goRun = (ri: number) => scrollToEl(bodyRef.current?.querySelector(`[data-run="${ri}"]`));
   const goFork = (ri: number) => scrollToEl(bodyRef.current?.querySelector(`[data-fork-of="${ri}"]`)?.closest('.st'));
@@ -347,7 +360,7 @@ function LineColumn({
     const junction = ri > 0 && forks[ri]?.at === k;
     if (junction) {
       return (
-        <li key={`${n}-${name}`} className="st junction" style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
+        <li key={`${n}-${name}`} className="st junction" style={stagger(n++, STATION_STAGGER_MAX)}>
           <span className="dot" aria-hidden />
           <div className="st-main">
             <button type="button" className="fork-back" onClick={() => goFork(ri)}>
@@ -360,7 +373,7 @@ function LineColumn({
     const run = ri >= 0 ? runs[ri] : undefined;
     if (run?.closed?.includes(name)) {
       return (
-        <li key={`${n}-${name}`} className={['st is-closed', run.cut?.includes(name) && 'link-cut'].filter(Boolean).join(' ')} style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
+        <li key={`${n}-${name}`} className={['st is-closed', run.cut?.includes(name) && 'link-cut'].filter(Boolean).join(' ')} style={stagger(n++, STATION_STAGGER_MAX)}>
           <span className="dot" aria-hidden />
           <div className="st-main">
             <span className="st-name">
@@ -399,7 +412,7 @@ function LineColumn({
       .filter(Boolean)
       .join(' ');
     return (
-      <li key={`${n}-${name}`} className={cls} style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
+      <li key={`${n}-${name}`} className={cls} style={stagger(n++, STATION_STAGGER_MAX)}>
         <span className="dot" aria-hidden />
         <div className="st-main">
           <span className="st-name">
@@ -422,7 +435,13 @@ function LineColumn({
             )}
           </span>
           {exitOpen && <ExitPanel lineKey={lineKey} station={name} />}
-          {out && nextKey && <Spots rows={out} head={<WalkLine from={lineKey} to={nextKey} station={name} toLabel={nextLabel ?? ''} />} />}
+          {out && nextKey && (
+            <Spots
+              rows={out}
+              head={<WalkLine from={lineKey} to={nextKey} station={name} toLabel={nextLabel ?? ''} />}
+              foot={<TrainTimes lineKey={nextKey} station={name} walk={walkTime(lineKey, nextKey, name)?.minutes} />}
+            />
+          )}
           {pOut && (
             <div className="spots pending">
               {nextKey && <WalkLine from={lineKey} to={nextKey} station={name} toLabel={nextLabel ?? ''} />}
@@ -442,6 +461,7 @@ function LineColumn({
                   알고 계시면 자리 제보
                 </ReportButton>
               )}
+              {nextKey && <TrainTimes lineKey={nextKey} station={name} walk={walkTime(lineKey, nextKey, name)?.minutes} />}
             </div>
           )}
           {self && !branchesHere.length && <SelfSpots rows={self} runs={runs} />}
@@ -491,7 +511,7 @@ function LineColumn({
             <ol className={['rail', run.loop && 'loop', (run.closed?.length || run.cut?.length) && 'segmented'].filter(Boolean).join(' ')}>
               {run.stations.map((s) => station(s, ri))}
               {run.loop && (
-                <li className="st loop-end" aria-hidden style={{ '--i': Math.min(n++, 40) } as CSSProperties}>
+                <li className="st loop-end" aria-hidden style={stagger(n++, STATION_STAGGER_MAX)}>
                   <span className="dot" />
                   <div className="st-main muted">↺ {run.stations[0]}(으)로 이어짐</div>
                 </li>
@@ -687,11 +707,18 @@ function SelfSpots({ rows, runs }: { rows: Transfer[]; runs: { label?: string; s
 }
 
 /** '지선' → '지선으로', '본선(순환)' → '본선(순환)으로'. 받침이 없거나 ㄹ이면 '로' */
+/** 한글 음절 '가'(U+AC00)부터 11,172자, 음절마다 받침 28가지(0 은 받침 없음) */
+const HANGUL_FIRST = 0xac00;
+const HANGUL_COUNT = 11172;
+const JONG_COUNT = 28;
+const JONG_RIEUL = 8;
+
+/** 조사 '(으)로': 받침이 없거나 ㄹ 받침이면 '로' */
 function withRo(word: string): string {
   const last = word.replace(/[^가-힣]+$/, '').slice(-1);
-  const code = last ? last.charCodeAt(0) - 0xac00 : -1;
-  const jong = code >= 0 && code < 11172 ? code % 28 : 0;
-  return word + (jong === 0 || jong === 8 ? '로' : '으로');
+  const code = last ? last.charCodeAt(0) - HANGUL_FIRST : -1;
+  const jong = code >= 0 && code < HANGUL_COUNT ? code % JONG_COUNT : 0;
+  return word + (jong === 0 || jong === JONG_RIEUL ? '로' : '으로');
 }
 
 /* ---------- 환승 시간 ---------- */
@@ -718,17 +745,18 @@ function WalkLine({ from, to, station, toLabel }: { from: string; to: string; st
 
 /* ---------- 빠른하차 ---------- */
 
-/** 역 이름을 누르면 펼치는 빠른하차 자리: 방면별 출구 → 칸-문 */
+/** 역 이름을 누르면 펼치는 빠른하차 자리: 공식(시설별) + 제보(방면별 출구) → 칸-문 */
 function ExitPanel({ lineKey, station }: { lineKey: string; station: string }) {
   const exits = exitsAt(lineKey, station);
   const choices = arrivalChoices(lineKey, station);
   const labelOf = (t: string) => choices.find((c) => stationKey(c.value) === stationKey(t))?.label ?? `${t} 방면 열차`;
   return (
     <div className="spots exits">
-      {exits.length === 0 && <p className="muted">빠른하차 정보가 아직 없어요.</p>}
+      <OfficialExits lineKey={lineKey} station={station} reported={exits.length > 0} />
+      {exits.length === 0 && !hasFastExit(lineKey) && <p className="muted">빠른하차 정보가 아직 없어요.</p>}
       {[...groupBy(exits, (e) => e.terminus)].map(([t, list]) => (
         <div className="dir" key={t}>
-          <div className="dir-head">{labelOf(t)}에서</div>
+          <div className="dir-head">{labelOf(t)}에서 · 출구 (제보)</div>
           {list.map((e) => (
             <div className="exit-row" key={e.exit}>
               <span>{e.exit}번 출구</span>
@@ -757,7 +785,7 @@ function towardText(rs: Transfer[], fallback?: (r: Transfer) => string): string 
   return base && stationKey(base) !== stationKey(next) ? `${next} 방향 (${base} 방면)` : `${next} 방향`;
 }
 
-function Spots({ rows, fallback, head }: { rows: Transfer[]; fallback?: (r: Transfer) => string; head?: ReactNode }) {
+function Spots({ rows, fallback, head, foot }: { rows: Transfer[]; fallback?: (r: Transfer) => string; head?: ReactNode; foot?: ReactNode }) {
   const byTerminus = groupBy(rows, (r) => r.terminus);
   const terms = [...byTerminus.keys()].sort(emptyLast);
   return (
@@ -793,6 +821,7 @@ function Spots({ rows, fallback, head }: { rows: Transfer[]; fallback?: (r: Tran
           </div>
         );
       })}
+      {foot}
     </div>
   );
 }

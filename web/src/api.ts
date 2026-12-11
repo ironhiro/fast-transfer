@@ -1,3 +1,5 @@
+import seoulData from './data/seoul.json';
+
 // Worker(worker/src/index.ts)의 Transfer 와 동일한 형태
 export interface Transfer {
   operator: string;
@@ -92,3 +94,52 @@ export async function postReport(
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
   return body;
 }
+
+/* ---------- 서울교통공사 시간표·빠른하차 (Worker 가 하루 캐시) ---------- */
+
+/** 열차시간표·빠른하차정보가 있는 수도권 노선 (Worker 와 같은 data/seoul.json) */
+export const SCHEDULE_LINES = new Set(Object.keys(seoulData.schedule));
+export const FASTEXIT_LINES = new Set(seoulData.fastExit);
+/** 이 시각(시) 전은 전날 운행 */
+export const SERVICE_DAY_START_HOUR = seoulData.serviceDayStartHour;
+
+export interface ScheduleTrain {
+  /** "HH:MM", 자정 넘은 열차는 24:xx */
+  t: string;
+  /** 행선지 */
+  to: string;
+  /** 급행 */
+  x?: 1;
+  br?: string;
+}
+export interface ScheduleResponse {
+  line: string;
+  station: string;
+  day: '평일' | '주말';
+  dirs: { dir: string; trains: ScheduleTrain[] }[];
+}
+export interface FastExitResponse {
+  line: string;
+  station: string;
+  rows: { toward: string; ud: string; cell: string; fac: string }[];
+}
+
+// 같은 역을 여러 칸에서 열어도 한 번만 부른다. 실패하면 다음에 다시
+const memo = new Map<string, Promise<unknown>>();
+function getJson<T>(path: string): Promise<T> {
+  const url = `${API_BASE}${path}`;
+  let p = memo.get(url) as Promise<T> | undefined;
+  if (!p) {
+    p = fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }).then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<T>;
+    });
+    p.catch(() => memo.delete(url));
+    memo.set(url, p);
+  }
+  return p;
+}
+
+export const fetchSchedule = (line: string, station: string, day: '평일' | '주말') =>
+  getJson<ScheduleResponse>(`/schedule?${new URLSearchParams({ line, station, day })}`);
+export const fetchFastExit = (line: string, station: string) => getJson<FastExitResponse>(`/fastexit?${new URLSearchParams({ line, station })}`);

@@ -18,9 +18,21 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'web/src/data/lines.json');
 const TRANSFER_UDDI = 'uddi:b8bda9da-3261-4363-a404-e12aa91a7b7f';
+/** --date 를 안 주면 쓰는 운행 기준일 */
+const DEFAULT_DATE = '20261101';
+const FETCH_TIMEOUT_MS = 30_000;
+/** 한 번에 받는 행 수 (두 API 모두 최대 1000) */
+const PER_PAGE = 1000;
+/** 원본이 totalCount 를 잘못 주어도 끝없이 돌지 않도록: 경유역 약 1만 행, 빠른 환승 약 1만 행 */
+const ROUTES_MAX_PAGES = 20;
+const TRANSFERS_MAX_PAGES = 50;
+/** 오류 메시지에 싣는 응답 앞부분 길이 */
+const LOG_SNIPPET = 200;
+/** OVERRIDES 의 순번 범위에서 '구간 끝까지' */
+const END = Infinity;
 
 const args = process.argv.slice(2);
-const date = args[args.indexOf('--date') + 1] && args.includes('--date') ? args[args.indexOf('--date') + 1] : '20261101';
+const date = args[args.indexOf('--date') + 1] && args.includes('--date') ? args[args.indexOf('--date') + 1] : DEFAULT_DATE;
 
 function serviceKey() {
   const vars = readFileSync(resolve(ROOT, 'worker/.dev.vars'), 'utf8');
@@ -32,19 +44,19 @@ function serviceKey() {
 const KEY = serviceKey();
 
 async function getJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const body = await res.json();
-  if (!res.ok || body.Error) throw new Error(`${res.status} ${JSON.stringify(body).slice(0, 200)}`);
+  if (!res.ok || body.Error) throw new Error(`${res.status} ${JSON.stringify(body).slice(0, LOG_SNIPPET)}`);
   return body;
 }
 
 async function fetchRoutes() {
   const out = [];
-  for (let page = 1; page <= 20; page++) {
+  for (let page = 1; page <= ROUTES_MAX_PAGES; page++) {
     const url = new URL('https://apis.data.go.kr/1613000/UrbanRailwayLinespecificStation/getUrbanRailwayLinespecificStation');
     url.searchParams.set('serviceKey', KEY);
     url.searchParams.set('pageNo', String(page));
-    url.searchParams.set('numOfRows', '1000');
+    url.searchParams.set('numOfRows', String(PER_PAGE));
     url.searchParams.set('opr_ymd', date);
     url.searchParams.set('dataType', 'JSON');
     const body = (await getJson(url)).Response.body;
@@ -57,10 +69,10 @@ async function fetchRoutes() {
 
 async function fetchTransfers() {
   const out = [];
-  for (let page = 1; page <= 50; page++) {
+  for (let page = 1; page <= TRANSFERS_MAX_PAGES; page++) {
     const url = new URL(`https://api.odcloud.kr/api/15151816/v1/${TRANSFER_UDDI}`);
     url.searchParams.set('page', String(page));
-    url.searchParams.set('perPage', '1000');
+    url.searchParams.set('perPage', String(PER_PAGE));
     url.searchParams.set('returnType', 'JSON');
     url.searchParams.set('serviceKey', KEY);
     const body = await getJson(url);
@@ -139,7 +151,7 @@ const OVERRIDES = {
   '325|GTX-A': [
     {
       from: 1,
-      to: 999,
+      to: END,
       closed: ['삼성'],
       cut: ['서울', '삼성'],
       note: '서울역~수서 미개통 (삼성역 공사 중)',
@@ -153,7 +165,7 @@ const OVERRIDES = {
       label: '본선',
       parts: [
         { seg: '103|1호선', reverse: true }, // 연천 … 회기
-        { from: 1, to: 999, reverse: true }, // 청량리 … 서울
+        { from: 1, to: END, reverse: true }, // 청량리 … 서울
         { seg: '101|1호선', exclude: ['서동탄', '광명'] }, // 서울 … 천안
         { seg: '109|1호선' }, // 봉명 … 신창
       ],
@@ -163,7 +175,7 @@ const OVERRIDES = {
     { label: '광명 지선', names: ['금천구청', '광명'] },
   ],
   // 대화~삼송(107, 일산선) + 지축~오금
-  '003|3호선': [{ parts: [{ seg: '107|3호선', reverse: true }, { from: 1, to: 999 }] }],
+  '003|3호선': [{ parts: [{ seg: '107|3호선', reverse: true }, { from: 1, to: END }] }],
   // 원본은 상일동 다음에 마천 지선(둔촌동~마천)이 오고 하남선(강일~하남검단산)이 그 뒤에 붙어 있음
   '205|5호선': [
     { label: '본선', parts: [{ from: 1, to: 44 }, { from: 52, to: 56 }] },
@@ -175,29 +187,29 @@ const OVERRIDES = {
     { label: '응암순환', from: 1, to: 6, loop: true },
   ],
   // 개화~신논현 + 언주~중앙보훈병원
-  '401|9호선': [{ from: 1, to: 999, append: ['404|9호선'] }],
+  '401|9호선': [{ from: 1, to: END, append: ['404|9호선'] }],
   // 신사~신논현(411, 역순) + 강남~정자 + 미금~광교(407, 원본은 미금이 맨 뒤)
   '403|신분당선': [
     {
       parts: [
         { seg: '411|신분당선', reverse: true },
-        { from: 1, to: 999 },
+        { from: 1, to: END },
         { names: ['미금'] },
         { seg: '407|신분당선', exclude: ['미금'] },
       ],
     },
   ],
   // 진접~별내별가람(410, 진접선) + 당고개~남태령 + 선바위~금정 + 산본~오이도
-  '004|4호선': [{ parts: [{ seg: '410|4호선' }, { from: 1, to: 999 }, { seg: '105|4호선' }, { seg: '104|4호선' }] }],
+  '004|4호선': [{ parts: [{ seg: '410|4호선' }, { from: 1, to: END }, { seg: '105|4호선' }, { seg: '104|4호선' }] }],
   // 별내~다산(414) + 동구릉~장자호수공원(413) + 암사역사공원~모란 (별내선 연장)
-  '208|8호선': [{ parts: [{ seg: '414|8호선' }, { seg: '413|8호선' }, { from: 1, to: 999 }] }],
+  '208|8호선': [{ parts: [{ seg: '414|8호선' }, { seg: '413|8호선' }, { from: 1, to: END }] }],
   // 왕십리~수원 + 고색~인천
-  '106|수인분당선': [{ from: 1, to: 999, append: ['112|수인분당선'] }],
+  '106|수인분당선': [{ from: 1, to: END, append: ['112|수인분당선'] }],
   // 원본은 사리 다음이 바로 달월. 4호선과 함께 쓰는 한대앞~오이도가 빠져 있어 4호선 구간의 역명으로 채움
   '112|수인분당선': [
     {
       from: 1,
-      to: 999,
+      to: END,
       insert: { after: '사리', from: '104|4호선', names: ['한대앞', '중앙', '고잔', '초지', '안산', '신길온천', '정왕', '오이도'] },
     },
   ],
@@ -238,7 +250,7 @@ function buildRuns(rows, override, segKey, segRuns) {
   uniq.sort((a, b) => a.sttn_seq - b.sttn_seq || Number(a.sttn_id) - Number(b.sttn_id));
 
   if (override) {
-    const own = (from = 1, to = 999) =>
+    const own = (from = 1, to = END) =>
       uniq.filter((r) => r.sttn_seq >= from && r.sttn_seq <= to).map((r) => displayName(r.sttn_nm, segKey));
     return override.map((o) => {
       let stations;

@@ -5,9 +5,12 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { postReport, type ReportPayload } from './api';
 import { LineBadge } from './LineBadge';
+import RULES from './data/report-rules.json';
 
-/** Turnstile 사이트 키 (공개 값). 개발 중에는 Cloudflare 가 공개한 '항상 통과' 시험 키 */
-const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || (import.meta.env.DEV ? '1x00000000000000000000AA' : '');
+/** Cloudflare 가 공개한 '항상 통과' Turnstile 시험 사이트 키 (개발 서버에서만) */
+const TURNSTILE_TEST_SITE_KEY = '1x00000000000000000000AA';
+/** Turnstile 사이트 키 (공개 값) */
+const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || (import.meta.env.DEV ? TURNSTILE_TEST_SITE_KEY : '');
 export const REPORTS_ENABLED = !!SITE_KEY;
 
 export interface Choice {
@@ -96,7 +99,9 @@ function loadTurnstile(): Promise<TurnstileApi> {
 /* ---------- 양식 ---------- */
 
 /** 출구 번호: 3, 3-1 */
-const EXIT_RE = /^\d{1,2}(-\d{1,2})?$/;
+/** 칸·문·분 범위, 글자 수, 출구 형식은 Worker·반영 스크립트와 같은 data/report-rules.json */
+const EXIT_RE = new RegExp(RULES.exit.pattern);
+const inRange = (n: number, { min, max }: { min: number; max: number }) => Number.isInteger(n) && n >= min && n <= max;
 
 const split = (key: string) => {
   const [region, line] = key.split('\t');
@@ -148,14 +153,14 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
   const carN = Number(car);
   const doorN = Number(door);
   const minutesN = Number(minutes);
-  const spotOk = Number.isInteger(carN) && carN >= 1 && carN <= 20 && Number.isInteger(doorN) && doorN >= 1 && doorN <= 6;
+  const spotOk = inRange(carN, RULES.car) && inRange(doorN, RULES.door);
   const valid =
     draft.kind === 'spot'
       ? spotOk
       : draft.kind === 'exit'
         ? spotOk && EXIT_RE.test(exit.trim())
         : draft.kind === 'walk'
-          ? Number.isInteger(minutesN) && minutesN >= 1 && minutesN <= 60
+          ? inRange(minutesN, RULES.minutes)
           : draft.kind === 'other'
         ? message.trim().length > 0
         : true;
@@ -264,7 +269,7 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
               <>
                 <label className="field">
                   <span>걸어서 걸린 시간 (분)</span>
-                  <input type="number" inputMode="numeric" min={1} max={60} value={minutes} onChange={(e) => setMinutes(e.target.value)} required />
+                  <input type="number" inputMode="numeric" min={RULES.minutes.min} max={RULES.minutes.max} value={minutes} onChange={(e) => setMinutes(e.target.value)} required />
                 </label>
                 <p className="hint">내린 승강장에서 갈아탈 승강장까지, 보통 걸음으로 걸린 시간을 적어 주세요.</p>
               </>
@@ -277,17 +282,17 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
                 {draft.kind === 'exit' && (
                   <label className="field">
                     <span>출구 번호</span>
-                    <input inputMode="text" maxLength={5} placeholder="3 또는 3-1" pattern="\d{1,2}(-\d{1,2})?" value={exit} onChange={(e) => setExit(e.target.value)} required />
+                    <input inputMode="text" maxLength={RULES.exit.maxLength} placeholder="3 또는 3-1" pattern={RULES.exit.pattern} value={exit} onChange={(e) => setExit(e.target.value)} required />
                   </label>
                 )}
                 <div className="field-row">
                   <label className="field">
                     <span>칸</span>
-                    <input type="number" inputMode="numeric" min={1} max={20} value={car} onChange={(e) => setCar(e.target.value)} required />
+                    <input type="number" inputMode="numeric" min={RULES.car.min} max={RULES.car.max} value={car} onChange={(e) => setCar(e.target.value)} required />
                   </label>
                   <label className="field">
                     <span>문</span>
-                    <input type="number" inputMode="numeric" min={1} max={6} value={door} onChange={(e) => setDoor(e.target.value)} required />
+                    <input type="number" inputMode="numeric" min={RULES.door.min} max={RULES.door.max} value={door} onChange={(e) => setDoor(e.target.value)} required />
                   </label>
                 </div>
                 <p className="hint">타는 방향 기준 맨 앞 칸이 1번째 칸, 각 칸의 문은 앞쪽부터 1번이에요.</p>
@@ -312,7 +317,7 @@ function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => v
 
             <label className="field">
               <span>{draft.kind === 'other' ? '내용' : '덧붙일 말 (선택)'}</span>
-              <textarea rows={3} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} required={draft.kind === 'other'} />
+              <textarea rows={3} maxLength={RULES.messageMax} value={message} onChange={(e) => setMessage(e.target.value)} required={draft.kind === 'other'} />
             </label>
 
             <div ref={widgetRef} className="captcha" />

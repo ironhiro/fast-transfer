@@ -1,0 +1,8 @@
+{
+  "nameMax": 40,
+  "messageMax": 1000,
+  "car": { "min": 1, "max": 20 },
+  "door": { "min": 1, "max": 6 },
+  "minutes": { "min": 1, "max": 60 },
+  "exit": { "maxLength": 5, "pattern": "^\\d{1,2}(-\\d{1,2})?$" }
+}

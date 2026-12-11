@@ -2,7 +2,7 @@
 
 지하철 빠른 환승 안내 (GitHub Pages + Cloudflare Worker)
 
-- `web/` — Vite + React + TS. Worker 의 `/transfers` 만 호출
+- `web/` — Vite + React + TS. Worker 의 `/transfers`, `/schedule`, `/fastexit` 를 호출
 - `worker/` — 공공데이터포털 `국토교통부_철도역 빠른 환승 정보`(15151816) 프록시. 인증키 은닉 + 전체 데이터 정규화 + 24h 캐시
 
 ## 로컬 실행
@@ -52,6 +52,24 @@ node scripts/build-walks.mjs <내려받은 CSV> --date 20260831
 
 - 1~8호선이 낀 환승역의 최단 거리와 소요시간(초속 1.2m). 화면에는 분으로 올림해 보여 준다
 - 그 방향 값이 없으면 반대 방향 값을 쓰고, 둘 다 없으면 시간 제보를 받는다
+
+## 열차 시간표 · 공식 빠른하차 (Worker 프록시)
+
+같은 `SERVICE_KEY` 로 `서울교통공사_열차시간표`([15143847](https://www.data.go.kr/data/15143847/openapi.do))와 `서울교통공사_빠른하차정보`([15143840](https://www.data.go.kr/data/15143840/openapi.do)) 활용신청이 되어 있어야 한다.
+
+- `GET /schedule?line=2호선&station=강남&day=평일|주말` — 그 역의 양방향(상행/하행, 2호선은 내선/외선) 열차. 원본이 지난 개정판까지 함께 주므로 지금 유효한 판(`vldBgngDt`~`vldEndDt`)만 남기고 열차번호로 중복을 지운다. 날짜별로 하루 캐시
+- `GET /fastexit?line=2호선&station=강남` — 1~8호선 역의 엘리베이터·에스컬레이터·계단과 가까운 칸-문. 전체(약 2,400행)를 한 번 받아 하루 캐시
+- 노선·역은 노선도에 있는 것만 받는다. 원본은 7호선 `이수`, 노선도는 `총신대입구(이수)` 라 `worker/src/seoul.ts` 에서 서로 바꾼다
+- 시간표가 없는 노선: 경의중앙선·우이신설선·김포골드라인 등 (원본에 없음). 웹은 그 노선이면 시간표를 그리지 않는다
+- 웹(`web/src/Seoul.tsx`)은 환승 카드 아래에 갈아탈 노선의 다음 열차 두 대(지금 + 걷는 시간 이후)와 막차를 보여 준다. 새벽 3시 전은 전날 운행으로 보고, 토·일은 주말 시간표. **공휴일은 따로 가리지 않아 평일 시간표가 나온다**. 지연도 반영되지 않는다
+- 역 이름을 누르면 공식 빠른하차(방향 × 시설)와 제보로 받은 출구별 자리를 함께 보여 준다. 공식 데이터에는 출구 번호가 없다
+
+## 공유 규칙 파일
+
+Worker·웹·스크립트가 함께 읽는 값은 한 곳에만 둔다. 바꿀 때는 이 파일만 고친다.
+
+- `web/src/data/report-rules.json` — 제보의 칸·문·분 범위, 이름·설명 글자 수, 출구 형식. Worker 검사(`worker/src/report.ts`), 웹 양식(`web/src/Report.tsx`), 반영 스크립트(`scripts/apply-report.mjs`)가 같이 쓴다
+- `web/src/data/seoul.json` — 시간표·빠른하차가 있는 노선, 원본과 노선도의 역 이름 대응, 운행일 시작 시각(새벽 3시). Worker(`worker/src/seoul.ts`)와 웹(`web/src/Seoul.tsx`)이 같이 쓴다
 
 ## 데이터 갱신
 

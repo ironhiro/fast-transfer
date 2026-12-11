@@ -6,7 +6,8 @@
  *   .github/workflows/apply-report.yml 이 그 블록으로 web/src/data/fixes.json 을 고치는 PR 을 만든다
  * - 연락처 등 개인정보는 받지 않는다. 저장소가 공개라 제보 내용도 공개된다
  */
-import { json } from './http';
+import rulesData from '../../web/src/data/report-rules.json';
+import { LOG_SNIPPET, json } from './http';
 import type { Env } from './index';
 
 export type ReportKind = 'spot' | 'exit' | 'walk' | 'status' | 'other';
@@ -33,13 +34,21 @@ export interface Report {
   message?: string;
 }
 
+/** 칸·문·분 범위, 글자 수, 출구 형식 (웹 양식·scripts/apply-report.mjs 와 같은 규칙) */
+const RULES = rulesData;
+const EXIT_RE = new RegExp(RULES.exit.pattern);
+/** 요청 본문 최대 길이. 가장 긴 설명(messageMax)에 토큰과 다른 칸을 더해도 넉넉하게 */
 const MAX_BODY = 8 * 1024;
+/** Turnstile 응답 토큰 최대 길이 (문서상 2048자) */
+const MAX_TOKEN = 2048;
+const GITHUB_API_VERSION = '2022-11-28';
+const REPORT_LABEL = '제보';
 const KIND_LABEL: Record<ReportKind, string> = { spot: '환승 자리', exit: '빠른하차', walk: '환승 시간', status: '개통 상태', other: '기타' };
 
 class BadRequest extends Error {}
 
 /** 짧은 이름 칸: 길이 제한, 제어 문자·백틱 금지 (이슈 본문 코드 블록을 깨지 않도록) */
-function name(v: unknown, field: string, required: boolean, max = 40): string {
+function name(v: unknown, field: string, required: boolean, max = RULES.nameMax): string {
   if (v === undefined || v === null || v === '') {
     if (required) throw new BadRequest(`${field} 이(가) 필요합니다`);
     return '';
@@ -50,7 +59,7 @@ function name(v: unknown, field: string, required: boolean, max = 40): string {
   return s;
 }
 
-function int(v: unknown, field: string, min: number, max: number): number {
+function int(v: unknown, field: string, { min, max }: { min: number; max: number }): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new BadRequest(`${field} 은(는) ${min}~${max} 사이 숫자여야 합니다`);
   return v;
 }
@@ -60,7 +69,7 @@ export function validateReport(raw: unknown): Report {
   const r = raw as Record<string, unknown>;
   const kind = r.kind;
   if (kind !== 'spot' && kind !== 'exit' && kind !== 'walk' && kind !== 'status' && kind !== 'other') throw new BadRequest('제보 종류가 잘못됐습니다');
-  const message = name(r.message, '설명', kind === 'other', 1000).replace(/\r\n/g, '\n');
+  const message = name(r.message, '설명', kind === 'other', RULES.messageMax).replace(/\r\n/g, '\n');
   const base = {
     kind,
     region: name(r.region, '권역', kind !== 'other'),
@@ -75,19 +84,19 @@ export function validateReport(raw: unknown): Report {
       toRegion: name(r.toRegion, '갈아탈 권역', true),
       toLine: name(r.toLine, '갈아탈 노선', true),
       toNextStation: name(r.toNextStation, '갈아탄 뒤 다음 역', false),
-      car: int(r.car, '칸', 1, 20),
-      door: int(r.door, '문', 1, 6),
+      car: int(r.car, '칸', RULES.car),
+      door: int(r.door, '문', RULES.door),
     };
   }
   if (kind === 'exit') {
-    const exit = name(r.exit, '출구', true, 5);
-    if (!/^\d{1,2}(-\d{1,2})?$/.test(exit)) throw new BadRequest('출구는 3 또는 3-1 처럼 적어 주세요');
+    const exit = name(r.exit, '출구', true, RULES.exit.maxLength);
+    if (!EXIT_RE.test(exit)) throw new BadRequest('출구는 3 또는 3-1 처럼 적어 주세요');
     return {
       ...base,
       terminus: name(r.terminus, '방면', true),
       exit,
-      car: int(r.car, '칸', 1, 20),
-      door: int(r.door, '문', 1, 6),
+      car: int(r.car, '칸', RULES.car),
+      door: int(r.door, '문', RULES.door),
     };
   }
   if (kind === 'walk') {
@@ -95,7 +104,7 @@ export function validateReport(raw: unknown): Report {
       ...base,
       toRegion: name(r.toRegion, '갈아탈 권역', true),
       toLine: name(r.toLine, '갈아탈 노선', true),
-      minutes: int(r.minutes, '걸린 시간(분)', 1, 60),
+      minutes: int(r.minutes, '걸린 시간(분)', RULES.minutes),
     };
   }
   if (kind === 'status') {
@@ -197,7 +206,7 @@ export async function handleReport(req: Request, env: Env, cors: Record<string, 
     const msg = e instanceof BadRequest ? e.message : '형식이 잘못됐습니다';
     return json({ error: msg }, 400, cors);
   }
-  if (typeof token !== 'string' || !token || token.length > 2048) return json({ error: '사람 확인이 필요합니다' }, 400, cors);
+  if (typeof token !== 'string' || !token || token.length > MAX_TOKEN) return json({ error: '사람 확인이 필요합니다' }, 400, cors);
   if (!(await verifyTurnstile(token, ip, env.TURNSTILE_SECRET))) return json({ error: '사람 확인에 실패했습니다. 다시 시도해 주세요' }, 400, cors);
 
   const issue = issueFor(rep);
@@ -208,15 +217,15 @@ export async function handleReport(req: Request, env: Env, cors: Record<string, 
     headers: {
       Authorization: `Bearer ${env.GITHUB_TOKEN}`,
       Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
+      'X-GitHub-Api-Version': GITHUB_API_VERSION,
       'User-Agent': 'fast-transfer-report',
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ ...issue, labels: ['제보'] }),
+    body: JSON.stringify({ ...issue, labels: [REPORT_LABEL] }),
   });
   if (!res.ok) {
     // 토큰이 응답에 섞일 일은 없지만 본문은 로그에만
-    console.error(`github ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    console.error(`github ${res.status}: ${(await res.text()).slice(0, LOG_SNIPPET)}`);
     return json({ error: '접수하지 못했습니다. 잠시 뒤 다시 시도해 주세요' }, 502, cors);
   }
   const created = (await res.json()) as { number: number; html_url: string };

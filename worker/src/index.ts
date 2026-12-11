@@ -1,5 +1,6 @@
 /**
  * 국토교통부_철도역 빠른 환승 정보 (공공데이터포털 15151816) 프록시.
+ * 서울교통공사 열차시간표·빠른하차정보는 ./seoul.ts (/schedule, /fastexit).
  *
  * - serviceKey 는 Worker secret(SERVICE_KEY)에만 존재 → 프런트 번들에 노출되지 않음
  *   (웹의 VITE_ 변수는 번들에 공개되므로 키를 두지 않는다. 오류 응답·로그에도 키를 싣지 않는다)
@@ -7,8 +8,9 @@
  * - 스냅샷이 바뀌면 uddi 경로와 필드명이 달라질 수 있어 DATASET_UDDI(var)와 normalize()로 흡수
  */
 
-import { json } from './http';
+import { LOG_SNIPPET, PER_PAGE, PREFLIGHT_MAX_AGE_SECONDS, SERVER_CACHE_SECONDS, cached, json, toBrowser } from './http';
 import { handleReport } from './report';
+import { handleSeoul } from './seoul';
 
 export interface Env {
   SERVICE_KEY: string;
@@ -37,7 +39,7 @@ export interface Transfer {
 }
 
 const API_BASE = 'https://api.odcloud.kr/api/15151816/v1/';
-const PER_PAGE = 1000;
+/** 한 스냅샷 약 1만 행. 원본이 totalCount 를 잘못 주어도 끝없이 돌지 않도록 */
 const MAX_PAGES = 50;
 
 type Raw = Record<string, unknown>;
@@ -111,7 +113,7 @@ async function fetchPage(env: Env, page: number) {
   const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
   if (!res.ok) {
     // 원본 응답 본문은 로그에만 남기고(키는 가림) 브라우저에는 상태 코드만 보낸다
-    const body = (await res.text()).slice(0, 200);
+    const body = (await res.text()).slice(0, LOG_SNIPPET);
     console.error(`upstream ${res.status}: ${redact(body, env)}`);
     throw new UpstreamError(res.status);
   }
@@ -162,12 +164,16 @@ export default {
           ...cors,
           'Access-Control-Allow-Methods': 'GET, POST',
           'Access-Control-Allow-Headers': 'Content-Type',
-          'Access-Control-Max-Age': '86400',
+          'Access-Control-Max-Age': String(PREFLIGHT_MAX_AGE_SECONDS),
         },
       });
     }
     if (req.method === 'POST' && url.pathname === '/reports') {
       return handleReport(req, env, cors);
+    }
+    if (req.method === 'GET' && (url.pathname === '/schedule' || url.pathname === '/fastexit')) {
+      if (!env.SERVICE_KEY) return json({ error: 'SERVICE_KEY secret is not configured' }, 500, cors);
+      return handleSeoul(req, env, ctx, cors);
     }
     if (req.method !== 'GET' || url.pathname !== '/transfers') {
       return json({ error: 'not found' }, 404, cors);
@@ -176,29 +182,24 @@ export default {
       return json({ error: 'SERVICE_KEY secret is not configured' }, 500, cors);
     }
 
-    const ttl = Number(env.CACHE_TTL_SECONDS ?? 86400);
-    // 캐시 키는 데이터셋 버전 기준 (Origin 과 무관하게 공유)
-    const cacheKey = new Request(`https://cache.internal/transfers/${env.DATASET_UDDI}`);
-    const cache = caches.default;
-
-    let cached = await cache.match(cacheKey);
-    if (!cached) {
-      try {
-        const items = await fetchAll(env);
-        const payload = { dataset: env.DATASET_UDDI, fetchedAt: new Date().toISOString(), count: items.length, items };
-        cached = json(payload, 200, { 'Cache-Control': `public, max-age=${ttl}` });
-        ctx.waitUntil(cache.put(cacheKey, cached.clone()));
-      } catch (e) {
-        // 예외 메시지에 요청 URL(?serviceKey=...)이 들어갈 수 있어 그대로 내보내지 않는다
-        if (!(e instanceof UpstreamError)) console.error(redact(String(e), env));
-        const error = e instanceof UpstreamError ? `upstream ${e.status}` : 'upstream fetch failed';
-        return json({ error }, 502, cors);
-      }
+    const ttl = Number(env.CACHE_TTL_SECONDS ?? SERVER_CACHE_SECONDS);
+    try {
+      // 캐시 키는 데이터셋 버전 기준 (Origin 과 무관하게 공유)
+      const res = await cached(
+        `transfers/${env.DATASET_UDDI}`,
+        ctx,
+        async () => {
+          const items = await fetchAll(env);
+          return { dataset: env.DATASET_UDDI, fetchedAt: new Date().toISOString(), count: items.length, items };
+        },
+        ttl,
+      );
+      return toBrowser(res, cors);
+    } catch (e) {
+      // 예외 메시지에 요청 URL(?serviceKey=...)이 들어갈 수 있어 그대로 내보내지 않는다
+      if (!(e instanceof UpstreamError)) console.error(redact(String(e), env));
+      const error = e instanceof UpstreamError ? `upstream ${e.status}` : 'upstream fetch failed';
+      return json({ error }, 502, cors);
     }
-
-    const res = new Response(cached.body, cached);
-    for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
-    res.headers.set('Cache-Control', 'public, max-age=3600');
-    return res;
   },
 };

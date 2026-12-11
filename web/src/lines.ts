@@ -417,9 +417,16 @@ const REGION_COLORS: Record<string, Record<string, string>> = {
   대전권: { '1호선': '#007448' },
 };
 
+/** 색을 모르는 노선 */
+const FALLBACK_COLOR = '#8A8A8A';
+const DARK_TEXT = '#111111';
+const LIGHT_TEXT = '#ffffff';
+/** 이 상대 휘도보다 밝은 바탕이면 검은 글자가 흰 글자보다 대비가 크다 (두 대비가 같아지는 점 √(1.05×0.05)−0.05) */
+const DARK_TEXT_ABOVE = 0.179;
+
 export function lineColor(key: string): string {
   const { region, line } = splitKey(key);
-  return REGION_COLORS[region]?.[line] ?? METRO_COLORS[line] ?? '#8A8A8A';
+  return REGION_COLORS[region]?.[line] ?? METRO_COLORS[line] ?? FALLBACK_COLOR;
 }
 
 /** 노선 색 위에 올릴 글자색: 흰색·검정 중 대비가 큰 쪽 (WCAG 상대 휘도 기준) */
@@ -429,8 +436,9 @@ export function textOn(hex: string): string {
     const c = v / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
+  // WCAG 2 상대 휘도 공식 (sRGB)
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum > 0.179 ? '#111111' : '#ffffff';
+  return lum > DARK_TEXT_ABOVE ? DARK_TEXT : LIGHT_TEXT;
 }
 
 const REGION_ORDER =['수도권', '부산·울산권', '대구권', '광주권', '대전권', '기타'];

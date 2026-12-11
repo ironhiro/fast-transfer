@@ -20,6 +20,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXES = resolve(ROOT, 'web/src/data/fixes.json');
 const LINES = resolve(ROOT, 'web/src/data/lines.json');
 const RESULT = resolve(ROOT, 'report-result.md');
+/** 칸·문·분 범위, 글자 수, 출구 형식 (Worker·웹 양식과 같은 규칙) */
+const RULES = JSON.parse(readFileSync(resolve(ROOT, 'web/src/data/report-rules.json'), 'utf8'));
+const EXIT_RE = new RegExp(RULES.exit.pattern);
 
 const stationKey = (n) => {
   let s = String(n).replace(/\(.*?\)/g, '').replace(/[\s.·]/g, '');
@@ -52,7 +55,7 @@ const str = (v, field, required = true) => {
     if (required) fail(`${field} 이(가) 비어 있습니다`);
     return '';
   }
-  if (typeof v !== 'string' || v.length > 40 || /[\u0000-\u001f`]/.test(v)) fail(`${field} 형식이 잘못됐습니다`);
+  if (typeof v !== 'string' || v.length > RULES.nameMax || /[\u0000-\u001f`]/.test(v)) fail(`${field} 형식이 잘못됐습니다`);
   return v.trim();
 };
 const line = (region, name, field) => {
@@ -67,7 +70,7 @@ const onLine = (d, st, field) => {
   return found;
 };
 
-const int = (v, field, min, max) => {
+const int = (v, field, { min, max }) => {
   if (!Number.isInteger(v) || v < min || v > max) fail(`${field} 은(는) ${min}~${max} 사이 정수여야 합니다`);
   return v;
 };
@@ -95,8 +98,8 @@ if (rep?.kind === 'spot') {
     toRegion,
     toLine,
     toNextStation,
-    car: int(rep.car, '칸', 1, 20),
-    door: int(rep.door, '문', 1, 6),
+    car: int(rep.car, '칸', RULES.car),
+    door: int(rep.door, '문', RULES.door),
   };
 } else if (rep?.kind === 'exit') {
   const region = str(rep.region, '권역');
@@ -105,8 +108,8 @@ if (rep?.kind === 'spot') {
   const station = onLine(from, str(rep.station, '역'), '역');
   const terminus = onLine(from, str(rep.terminus, '방면'), '방면');
   const exit = str(rep.exit, '출구');
-  if (!/^\d{1,2}(-\d{1,2})?$/.test(exit)) fail('출구는 "3" 또는 "3-1" 모양이어야 합니다');
-  fix = { kind: 'exit', region, line: lineName, station, terminus, exit, car: int(rep.car, '칸', 1, 20), door: int(rep.door, '문', 1, 6) };
+  if (!EXIT_RE.test(exit)) fail('출구는 "3" 또는 "3-1" 모양이어야 합니다');
+  fix = { kind: 'exit', region, line: lineName, station, terminus, exit, car: int(rep.car, '칸', RULES.car), door: int(rep.door, '문', RULES.door) };
 } else if (rep?.kind === 'walk') {
   const region = str(rep.region, '권역');
   const lineName = str(rep.line, '노선');
@@ -114,7 +117,7 @@ if (rep?.kind === 'spot') {
   const toLine = str(rep.toLine, '갈아탈 노선');
   const station = onLine(line(region, lineName, '노선'), str(rep.station, '역'), '역');
   onLine(line(toRegion, toLine, '갈아탈 노선'), station, '갈아탈 노선의 역');
-  fix = { kind: 'walk', region, line: lineName, station, toRegion, toLine, minutes: int(rep.minutes, '걸린 시간(분)', 1, 60) };
+  fix = { kind: 'walk', region, line: lineName, station, toRegion, toLine, minutes: int(rep.minutes, '걸린 시간(분)', RULES.minutes) };
 } else if (rep?.kind === 'status') {
   const region = str(rep.region, '권역');
   const lineName = str(rep.line, '노선');
