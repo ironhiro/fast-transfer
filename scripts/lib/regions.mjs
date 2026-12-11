@@ -4,8 +4,14 @@
  */
 import { REGIONS_JSON, readJson } from './paths.mjs';
 
-const REGIONS = readJson(REGIONS_JSON);
+const { default: defaultId, regions } = readJson(REGIONS_JSON);
+const entries = Object.values(regions);
 
-export const regionOf = (operator, line) => REGIONS.line[line] ?? REGIONS.operator[operator] ?? REGIONS.default;
+/** 운영기관 이름 → 권역 이름, 노선 이름 → 권역 이름 */
+const byOperator = Object.fromEntries(entries.flatMap((r) => (r.operators ?? []).map((op) => [op, r.name])));
+const byLine = Object.fromEntries(entries.flatMap((r) => (r.lines ?? []).map((line) => [line, r.name])));
+const DEFAULT_REGION = regions[defaultId].name;
+
+export const regionOf = (operator, line) => byLine[line] ?? byOperator[operator] ?? DEFAULT_REGION;
 /** 노선 식별자: 권역 + 노선명 */
 export const lineKey = (operator, line) => `${regionOf(operator, line)}\t${line}`;

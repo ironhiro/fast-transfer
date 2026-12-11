@@ -13,7 +13,7 @@
 shared/                     함께 쓰는 규칙·데이터 (여기만 고치면 세 곳에 같이 반영)
   report-rules.json         제보 칸·문·분 범위, 글자 수, 출구 형식
   seoul.json                시간표·빠른하차 노선, 역 이름 대응, 운행일 시작 시각
-  regions.json              운영기관·노선 → 권역
+  regions.json              권역(영어 키) 이름·순서, 운영기관·노선 → 권역
   data/lines.json           노선도 (scripts/build-lines.mjs 가 만듦)
   data/walks.json           환승 시간 (scripts/build-walks.mjs 가 만듦)
   data/fixes.json           승인된 제보 (scripts/apply-report.mjs 가 고침)
