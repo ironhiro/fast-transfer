@@ -22,7 +22,7 @@ shared/                     함께 쓰는 규칙·데이터 (여기만 고치면
 
 web/src/
   App.tsx                   화면 뼈대 (머리말, 노선 칸들, 노선 고르기)
-  constants/                값 모음: ui(애니메이션·시간표 표시), time, lines(이름·권역), colors, report, seoul, api, hangul
+  constants/                값 모음: ui(스크롤·시간표 표시), time, lines(이름·권역), colors, report, seoul, api, hangul
   api/                      Worker 호출 (client: 제한 시간·오류 문구 공통)
   lib/                      화면과 무관한 계산: run(갈래 안 순서·방향), diagram(노선도 데이터), lineColumn(노선도 칸에 그릴 내용), spotGroups, branchTransfers, fixes, walks, lines …
   hooks/                    useTransfers, useData(불러오기 상태), useNow(운행일 시각), useTurnstile(사람 확인)

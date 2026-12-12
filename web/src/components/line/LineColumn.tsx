@@ -1,11 +1,11 @@
 /** 고른 노선 하나의 수직 노선도. 환승역에 빠른 환승 자리·걷는 시간·다음 열차를 펼친다 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { METRO_REGION } from '../../constants/lines';
-import { SCROLL_MARGIN_PX, SCROLL_TARGET_RATIO, STATION_STAGGER_MAX } from '../../constants/ui';
+import { SCROLL_MARGIN_PX, SCROLL_TARGET_RATIO } from '../../constants/ui';
 import { lineVars } from '../../lib/colors';
 import { lineColumn, type ColumnLink, type LineColumnInput, type StationRow } from '../../lib/lineColumn';
 import type { LineInfo } from '../../lib/lines';
-import { scrollWithin, stagger } from '../../lib/motion';
+import { scrollWithin } from '../../lib/motion';
 import { LineBadge } from '../LineBadge';
 import { ClosedStation, JunctionStation, OpenStation } from './stations';
 
@@ -34,8 +34,7 @@ export function LineColumn({ info, onRemove, ...input }: LineColumnInput & { inf
     if (el) scrollWithin(body, el, body.clientHeight * SCROLL_TARGET_RATIO);
   }, [target, next]);
 
-  const station = (row: StationRow) => {
-    const key = `${row.order}-${row.name}`;
+  const station = (row: StationRow, key: number) => {
     switch (row.kind) {
       case 'junction':
         return <JunctionStation key={key} row={row} onBack={() => goFork(row.run)} />;
@@ -76,13 +75,13 @@ export function LineColumn({ info, onRemove, ...input }: LineColumnInput & { inf
       <div className="col-body" ref={bodyRef}>
         {!diagram && <p className="muted pad">노선도 정보가 없어 환승역만 보여드려요.</p>}
         {info?.pending && <p className="soon pad">이 노선의 빠른 환승 정보는 추후 제공 예정이에요. 지금은 노선도와 갈아탈 수 있는 역만 보여드려요.</p>}
-        {sections.map(({ run, title, isBranch, rows, loopOrder }, i) => (
+        {sections.map(({ run, title, isBranch, rows }, i) => (
           <div className={isBranch ? 'run branch' : 'run'} key={i} data-run={i}>
             {title && <h3 className="run-label">{title}</h3>}
             <ol className={['rail', run.loop && 'loop', (run.closed?.length || run.cut?.length) && 'segmented'].filter(Boolean).join(' ')}>
               {rows.map(station)}
-              {loopOrder !== undefined && (
-                <li className="st loop-end" aria-hidden style={stagger(loopOrder, STATION_STAGGER_MAX)}>
+              {run.loop && (
+                <li className="st loop-end" aria-hidden>
                   <span className="dot" />
                   <div className="st-main muted">↺ {run.stations[0]}(으)로 이어짐</div>
                 </li>

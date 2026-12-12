@@ -18,8 +18,6 @@ export interface ColumnLink {
 }
 
 interface RowBase {
-  /** 칸 전체에서 몇 번째로 나타나는지 (애니메이션 순서) */
-  order: number;
   name: string;
 }
 /** 열차가 서는(설) 역 */
@@ -63,8 +61,6 @@ interface RunSection {
   /** 앞 갈래에서 갈라져 나온 갈래 */
   isBranch: boolean;
   rows: StationRow[];
-  /** 순환선이면 끝에 붙는 '이어짐' 줄의 순서 */
-  loopOrder?: number;
 }
 interface LineColumnModel {
   runs: Run[];
@@ -91,7 +87,6 @@ export function lineColumn({ lineKey, diagram, items, prev, next }: LineColumnIn
   // 같은 노선 안에서 본선 ↔ 지선 갈아타기 (예: 2호선 신도림 본선 ↔ 신정지선). 다른 노선을 고르지 않아도 늘 보여 줌
   const self = groupBy(items.filter((r) => fromKey(r) === lineKey && toKey(r) === lineKey), (r) => stationKey(r.station));
 
-  let order = 0;
   // 분기역은 여러 갈래에 나오므로 환승 표시·자리와 갈래 안내는 처음 나올 때만
   const shown = new Set<string>();
   const forkShown = new Set<number>();
@@ -104,7 +99,6 @@ export function lineColumn({ lineKey, diagram, items, prev, next }: LineColumnIn
     });
 
   const stopRow = (name: string, run?: Run): StopRow => ({
-    order: order++,
     name,
     cut: !!run?.cut?.includes(name),
     note: run && noteAt(run) === name ? run.note : undefined,
@@ -129,7 +123,7 @@ export function lineColumn({ lineKey, diagram, items, prev, next }: LineColumnIn
   };
   const stationRow = (name: string, ri: number): StationRow => {
     const run = runs[ri];
-    if (forks[ri]?.at === stationKey(name)) return { kind: 'junction', order: order++, name, run: ri };
+    if (forks[ri]?.at === stationKey(name)) return { kind: 'junction', name, run: ri };
     if (run.closed?.includes(name)) return { kind: 'closed', ...stopRow(name, run) };
     return openRow(name, ri);
   };
@@ -141,7 +135,6 @@ export function lineColumn({ lineKey, diagram, items, prev, next }: LineColumnIn
       title: fork ? branchName(run, fork) : (run.label ?? (runs.length > 1 ? `${run.stations[0]} – ${run.stations[run.stations.length - 1]}` : undefined)),
       isBranch: !!fork,
       rows: run.stations.map((s) => stationRow(s, ri)),
-      loopOrder: run.loop ? order++ : undefined,
     };
   });
   const onDiagram = new Set(runs.flatMap((r) => r.stations.map(stationKey)));

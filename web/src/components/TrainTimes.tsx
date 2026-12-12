@@ -17,13 +17,20 @@ export function TrainTimes({ lineKey, station, walk }: { lineKey: string; statio
   const { data, error } = useData(ok ? () => fetchSchedule(line, station, now.day) : null, [line, station, now.day, ok]);
   if (!ok) return null;
   if (error) return <p className="trains-note muted">시간표를 불러오지 못했어요.</p>;
-  if (!data) return <p className="trains-note muted">시간표 불러오는 중…</p>;
+  const title = <div className="trains-title">{line} 다음 열차</div>;
+  if (!data)
+    return (
+      <div className="trains loading" aria-busy>
+        {title}
+        <p className="trains-note muted">시간표 불러오는 중…</p>
+      </div>
+    );
   const from = now.min + (walk ?? 0);
   const dirs = data.dirs.filter((d) => d.trains.length);
   if (!dirs.length) return null;
   return (
     <div className="trains">
-      <div className="trains-title">{line} 다음 열차</div>
+      {title}
       {dirs.map(({ dir, trains }) => {
         const next = trains.filter((tr) => toMin(tr.t) >= from).slice(0, NEXT_TRAINS);
         const last = trains[trains.length - 1];

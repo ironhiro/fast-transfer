@@ -1,11 +1,9 @@
 /** 오른쪽 끝 칸: 타고 있는 노선 / 갈아탈 노선 고르기 */
 import { useMemo } from 'react';
 import type { Transfer } from '../api/transfers';
-import { OPTION_STAGGER_MAX } from '../constants/ui';
 import { groupBy } from '../lib/collections';
 import { lineVars } from '../lib/colors';
 import { startOptions, transferOptions, type LineInfo, type LineOption } from '../lib/lines';
-import { stagger } from '../lib/motion';
 import { LineBadge } from './LineBadge';
 
 export function Picker({
@@ -36,7 +34,6 @@ export function Picker({
   );
   // 첫 단계만 권역별로 나눔
   const groups: [string, LineOption[]][] = last ? [['', options]] : [...groupBy(options, (o) => o.info.region)];
-  let i = 0;
   return (
     <section className={last ? 'col picker' : 'col picker start'} aria-label="노선 선택">
       <h2 className="col-head">
@@ -58,7 +55,7 @@ export function Picker({
             {region && <h3 className="region">{region}</h3>}
             <ul className="options">
               {list.map(({ info, via }) => (
-                <li key={info.key} style={stagger(i++, OPTION_STAGGER_MAX)}>
+                <li key={info.key}>
                   <button type="button" className="option" style={lineVars(info.key)} onClick={() => onPick(info.key)}>
                     <strong>
                       <LineBadge lineKey={info.key} />
