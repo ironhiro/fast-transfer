@@ -13,9 +13,8 @@ import { fetchItems } from '../services/seoulApi';
 async function loadSchedule(env: DataPortalEnv, line: string, key: string, day: string): Promise<ScheduleResponse> {
   // 2호선은 본선·지선 모두 내선/외선으로 나뉜다
   const dirNames = line === LOOP_LINE ? LOOP_DIRS : UP_DOWN;
-  const dirs: ScheduleResponse['dirs'] = [];
   const now = kstNow();
-  for (const dir of dirNames) {
+  const loadDir = async (dir: string) => {
     const items = await fetchItems(env, 'schedule/getTrainSch', {
       tmprTmtblYn: 'N',
       upbdnbSe: dir,
@@ -36,9 +35,10 @@ async function loadSchedule(env: DataPortalEnv, line: string, key: string, day: 
       }))
       .filter((x) => /^\d\d:\d\d$/.test(x.t) && stationKey(x.to) !== key) // 이 역이 종착인 열차는 탈 수 없음
       .sort((a, b) => a.t.localeCompare(b.t));
-    dirs.push({ dir, trains });
-  }
-  return { line, station: key, day, at: now, dirs };
+    return { dir, trains };
+  };
+  // 원본이 가끔 몇 초씩 걸려서 두 방향을 함께 받는다
+  return { line, station: key, day, at: now, dirs: await Promise.all(dirNames.map(loadDir)) };
 }
 
 export async function handleSchedule({ url, env, exec, cors }: RequestContext<DataPortalEnv>): Promise<Response> {
