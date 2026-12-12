@@ -30,7 +30,7 @@ button { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 .pad { padding: 0 16px; }
 
-.app { display: grid; grid-template-rows: auto 1fr; height: 100dvh; }
+.app { display: flex; flex-direction: column; height: 100dvh; }
 
 /* ---------- 상단 ---------- */
 .top {
@@ -61,9 +61,16 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
 .top-actions { flex: none; display: flex; gap: 8px; }
 .notice { padding: 16px; margin: 0; }
 
+/* ---------- 하단: 데이터 출처 (늘 보임) ---------- */
+.sources {
+  flex: none; margin-top: auto; display: flex; flex-wrap: wrap; gap: 2px 14px;
+  padding: 6px 16px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); font-size: 0.7rem; color: var(--muted); word-break: keep-all;
+}
+
 /* ---------- 가로로 이어지는 노선 카드 ---------- */
 .track {
-  position: relative; display: flex; gap: 10px; padding: 10px 12px 12px;
+  flex: 1; position: relative; display: flex; gap: 10px; padding: 10px 12px 12px;
   overflow-x: auto; overflow-y: hidden; min-height: 0;
   scroll-snap-type: x proximity; scroll-padding: 12px; overscroll-behavior-x: contain;
 }
@@ -144,7 +151,6 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
 .option .op, .option .via { grid-column: 2 / -1; font-size: 0.78rem; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .option:focus-visible, .x:focus-visible, .ghost:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-.source { margin: 24px 18px 0; font-size: 0.72rem; color: var(--muted); }
 
 /* ---------- 수직 노선도 ---------- */
 .run + .run { margin-top: 22px; }

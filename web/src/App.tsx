@@ -1,4 +1,4 @@
-/** 화면 뼈대: 머리말, 고른 노선들의 노선도 칸, 오른쪽 끝의 노선 고르기 */
+/** 화면 뼈대: 머리말, 고른 노선들의 노선도 칸, 오른쪽 끝의 노선 고르기, 맨 아래 데이터 출처 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchTransfers, type TransfersResponse } from './api/transfers';
 import { LineBadge } from './components/LineBadge';
@@ -107,9 +107,11 @@ export default function App() {
                 />
               );
             })}
-            <Picker key={chain.join('|') || 'start'} items={items} lines={lines} chain={chain} onPick={(k) => setChain([...chain, k])} footer={<Sources />} />
+            <Picker key={chain.join('|') || 'start'} items={items} lines={lines} chain={chain} onPick={(k) => setChain([...chain, k])} />
           </div>
         )}
+
+        <Sources />
       </div>
     </ReportProvider>
   );

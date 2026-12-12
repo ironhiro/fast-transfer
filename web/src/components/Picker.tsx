@@ -1,5 +1,5 @@
 /** 오른쪽 끝 칸: 타고 있는 노선 / 갈아탈 노선 고르기 */
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import type { Transfer } from '../api/transfers';
 import { OPTION_STAGGER_MAX } from '../constants/ui';
 import { groupBy } from '../lib/collections';
@@ -15,13 +15,11 @@ export function Picker({
   lines,
   chain,
   onPick,
-  footer,
 }: {
   items: Transfer[];
   lines: Map<string, LineInfo>;
   chain: string[];
   onPick: (key: string) => void;
-  footer: ReactNode;
 }) {
   const last = chain[chain.length - 1];
 
@@ -104,7 +102,6 @@ export function Picker({
             </ul>
           </div>
         ))}
-        {footer}
       </div>
     </section>
   );
