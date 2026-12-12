@@ -2,18 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { TURNSTILE_SITE_KEY } from '../constants/report';
 import { loadTurnstile } from '../lib/turnstile';
 
-/** 사람 확인 위젯을 ref 자리에 그린다. token 은 확인을 마치면 채워지고, 한 번 쓴 뒤에는 clear() 로 비운다 */
+/** 사람 확인 위젯을 ref 자리에 그린다. token 은 확인을 마치면 채워진다. 한 번만 쓸 수 있어, 다시 보내려면 reset() 으로 새로 받는다 */
 export function useTurnstile() {
   const ref = useRef<HTMLDivElement>(null);
+  const widget = useRef('');
   const [token, setToken] = useState('');
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let id = '';
     let gone = false;
     loadTurnstile()
       .then((t) => {
         if (gone || !ref.current) return;
-        id = t.render(ref.current, {
+        widget.current = t.render(ref.current, {
           sitekey: TURNSTILE_SITE_KEY,
           language: 'ko',
           callback: (tk: string) => setToken(tk),
@@ -24,8 +24,13 @@ export function useTurnstile() {
       .catch(() => setFailed(true));
     return () => {
       gone = true;
-      if (id) window.turnstile?.remove(id);
+      if (widget.current) window.turnstile?.remove(widget.current);
+      widget.current = '';
     };
   }, []);
-  return { ref, token, failed, clear: () => setToken('') };
+  const reset = () => {
+    setToken('');
+    if (widget.current) window.turnstile?.reset(widget.current);
+  };
+  return { ref, token, failed, reset };
 }

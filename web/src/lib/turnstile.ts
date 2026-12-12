@@ -3,6 +3,8 @@ import { TURNSTILE_SCRIPT } from '../constants/report';
 
 export interface TurnstileApi {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+  /** 새 토큰을 받도록 다시 확인 */
+  reset: (id: string) => void;
   remove: (id: string) => void;
 }
 declare global {

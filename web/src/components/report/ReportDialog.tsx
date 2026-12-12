@@ -37,7 +37,7 @@ export function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: 
       setState({ done: await postReport(report, human.token) });
     } catch (err) {
       setState({ error: err instanceof Error ? err.message : String(err) });
-      human.clear();
+      human.reset();
     }
   };
 
