@@ -2,7 +2,7 @@
 import type { Transfer } from '../api/transfers';
 import { REGION_OPERATOR } from '../constants/lines';
 import { DIAGRAMS, hasStation } from './diagram';
-import { FIXES } from './fixes';
+import { fixesOf } from './fixes';
 import { fromKey, keyOf, sameStation, toKey } from './keys';
 
 /** 원본 바로잡기 + 제보로 고친 자리 반영 */
@@ -27,8 +27,7 @@ function fixStationNames(items: Transfer[]): Transfer[] {
 /** 같은 출발 노선·역·방면·갈아탈 노선·다음 역의 자리를 제보 값으로 바꾸거나 새로 넣는다 */
 function applySpotFixes(items: Transfer[]): Transfer[] {
   let out = items;
-  for (const f of FIXES) {
-    if (f.kind !== 'spot') continue;
+  for (const f of fixesOf('spot')) {
     const from = keyOf(f.region, f.line);
     const to = keyOf(f.toRegion, f.toLine);
     const hit = (r: Transfer) =>

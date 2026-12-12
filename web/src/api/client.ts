@@ -2,16 +2,10 @@
 import { API_BASE, REQUEST_TIMEOUT_MS } from '../constants/api';
 
 /** Worker 에 요청하고 JSON 을 돌려준다. 실패하면 사람이 읽을 문구로 던진다 */
-export async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // 서버가 응답하지 않을 때 '불러오는 중'에 멈춰 있지 않도록 제한 시간을 둔다
   const ac = new AbortController();
-  const onAbort = () => ac.abort();
-  signal?.addEventListener('abort', onAbort);
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    ac.abort();
-  }, REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch(`${API_BASE}${path}`, { ...init, signal: ac.signal });
     if (!res.ok) {
@@ -20,12 +14,11 @@ export async function request<T>(path: string, init: RequestInit = {}, signal?: 
     }
     return (await res.json()) as T;
   } catch (e) {
-    if (timedOut) throw new Error('서버 응답이 없습니다. 잠시 뒤 다시 열어 주세요');
+    if (ac.signal.aborted) throw new Error('서버 응답이 없습니다. 잠시 뒤 다시 열어 주세요');
     if (e instanceof TypeError) throw new Error('서버에 연결하지 못했습니다');
     throw e;
   } finally {
     clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
   }
 }
 

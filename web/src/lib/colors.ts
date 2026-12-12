@@ -3,13 +3,13 @@ import type { CSSProperties } from 'react';
 import { DARK_TEXT, DARK_TEXT_ABOVE, FALLBACK_COLOR, LIGHT_TEXT, METRO_COLORS, REGION_COLORS } from '../constants/colors';
 import { splitKey } from './keys';
 
-export function lineColor(key: string): string {
+function lineColor(key: string): string {
   const { region, line } = splitKey(key);
   return REGION_COLORS[region]?.[line] ?? METRO_COLORS[line] ?? FALLBACK_COLOR;
 }
 
 /** 노선 색 위에 올릴 글자색: 흰색·검정 중 대비가 큰 쪽 */
-export function textOn(hex: string): string {
+function textOn(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   // WCAG 2 상대 휘도 공식 (sRGB 채널 → 선형 → 가중합)
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
@@ -21,7 +21,7 @@ export function textOn(hex: string): string {
 }
 
 /** 노선 색을 CSS 변수로: --c 노선 색, --on 그 위 글자색 */
-export const lineVars = (key: string, extra?: CSSProperties): CSSProperties => {
+export const lineVars = (key: string): CSSProperties => {
   const c = lineColor(key);
-  return { '--c': c, '--on': textOn(c), ...extra } as CSSProperties;
+  return { '--c': c, '--on': textOn(c) } as CSSProperties;
 };

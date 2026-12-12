@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 
-export interface DataState<T> {
+interface DataState<T> {
+  /** 불러오는 동안·실패하면 없음 */
   data?: T;
-  error?: boolean;
+  /** 실패했을 때 사람이 읽을 문구 */
+  error?: string;
 }
 
 /** 비동기 데이터를 불러오는 동안·실패했을 때의 상태까지. load 가 null 이면 부르지 않는다 */
@@ -14,7 +16,7 @@ export function useData<T>(load: (() => Promise<T>) | null, deps: unknown[]): Da
     setState({});
     load().then(
       (data) => alive && setState({ data }),
-      () => alive && setState({ error: true }),
+      (e) => alive && setState({ error: String(e.message ?? e) }),
     );
     return () => {
       alive = false;

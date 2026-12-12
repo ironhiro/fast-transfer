@@ -2,7 +2,7 @@
  * 갈아탈 노선에서 탈 수 있는 열차: 지금 + 걷는 시간 뒤의 다음 NEXT_TRAINS 대와 막차.
  * 서울교통공사 시간표 기준이라 지연은 반영되지 않는다
  */
-import { fetchSchedule, type ScheduleResponse, type ScheduleTrain } from '../api/seoul';
+import { fetchSchedule, type ScheduleTrain } from '../api/seoul';
 import { LAST_TRAIN_WARN_MIN, NEXT_TRAINS } from '../constants/ui';
 import { useData } from '../hooks/useData';
 import { useNow } from '../hooks/useNow';
@@ -14,7 +14,7 @@ export function TrainTimes({ lineKey, station, walk }: { lineKey: string; statio
   const now = useNow();
   const { line } = splitKey(lineKey);
   const ok = hasSchedule(lineKey);
-  const { data, error } = useData<ScheduleResponse>(ok ? () => fetchSchedule(line, station, now.day) : null, [line, station, now.day, ok]);
+  const { data, error } = useData(ok ? () => fetchSchedule(line, station, now.day) : null, [line, station, now.day, ok]);
   if (!ok) return null;
   if (error) return <p className="trains-note muted">시간표를 불러오지 못했어요.</p>;
   if (!data) return <p className="trains-note muted">시간표 불러오는 중…</p>;

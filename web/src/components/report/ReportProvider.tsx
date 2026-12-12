@@ -5,7 +5,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { REPORTS_ENABLED } from '../../constants/report';
 import { ReportDialog } from './ReportDialog';
-import type { ReportDraft } from './types';
+import type { ReportDraft } from '../../lib/reportDraft';
 
 const ReportContext = createContext<(d: ReportDraft) => void>(() => {});
 const useReport = () => useContext(ReportContext);

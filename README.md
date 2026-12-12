@@ -5,7 +5,7 @@
 - `web/` — Vite + React + TS. Worker 의 `/transfers`, `/schedule`, `/fastexit`, `/reports` 를 호출
 - `worker/` — 공공데이터포털 프록시. 인증키 은닉 + 원본 정리 + 24h 캐시, 제보 접수
 - `shared/` — Worker·웹·스크립트가 함께 쓰는 규칙과 데이터
-- `scripts/` — 데이터 만들기·제보 반영 (Node)
+- `scripts/` — 데이터 만들기·제보 반영 (Node 22.18 이상: `shared/station.ts` 를 그대로 읽는다)
 
 ## 폴더 구조
 
@@ -13,6 +13,8 @@
 shared/                     함께 쓰는 규칙·데이터 (여기만 고치면 세 곳에 같이 반영)
   report-rules.json         제보 칸·문·분 범위, 글자 수, 출구 형식
   seoul.json                시간표·빠른하차 노선, 역 이름 대응, 운행일 시작 시각
+  api.ts, report.ts         Worker 응답·제보의 모양 (Worker 와 웹이 같은 타입을 씀)
+  station.ts                역명 대조 규칙 (괄호·'역'·공백 빼기)
   regions.json              권역(영어 키) 이름·순서, 운영기관·노선 → 권역
   data/lines.json           노선도 (scripts/build-lines.mjs 가 만듦)
   data/walks.json           환승 시간 (scripts/build-walks.mjs 가 만듦)
@@ -22,23 +24,29 @@ web/src/
   App.tsx                   화면 뼈대 (머리말, 노선 칸들, 노선 고르기)
   constants/                값 모음: ui(애니메이션·시간표 표시), time, lines(이름·권역), colors, report, seoul, api, hangul
   api/                      Worker 호출 (client: 제한 시간·오류 문구 공통)
-  lib/                      화면과 무관한 계산: diagram(노선도·방향), transfers, fixes, walks, lines, seoul, time, colors …
-  hooks/                    useNow(운행일 시각), useData(불러오기 상태)
-  components/               화면 조각: LineColumn, Picker, Spots, TrainTimes, ExitPanel, report/ …
+  lib/                      화면과 무관한 계산: run(갈래 안 순서·방향), diagram(노선도 데이터), lineColumn(노선도 칸에 그릴 내용), spotGroups, branchTransfers, fixes, walks, lines …
+  hooks/                    useTransfers, useData(불러오기 상태), useNow(운행일 시각), useTurnstile(사람 확인)
+  components/               화면 조각: Picker, Spots, TrainTimes, ExitPanel …
+    line/                   노선도 칸 (LineColumn)과 역 한 줄 (stations)
+    report/                 제보 창. forms/ 에 종류마다 양식 하나
   styles/app.css
 
 worker/src/
-  index.ts                  라우터
+  index.ts                  주소 → 처리기 표
+  router.ts                 CORS·사전 요청·오류 응답
   constants.ts              값 모음 (캐시 시간, 원본 주소, 쪽 수 상한, 제보 제한 …)
-  env.ts                    wrangler 변수·secret 타입
-  routes/                   transfers, seoul(/schedule, /fastexit), reports
-  lib/                      http(응답·캐시·CORS), serviceKey(키 디코딩·가리기), station
+  env.ts                    wrangler 변수·secret 타입 (기능별로 나눔)
+  routes/                   주소마다 처리기: transfers, schedule, fastexit, reports
+  reports/                  제보 규칙: kinds(종류별), validate, issue, ports(바깥에 기대하는 것)
+  services/                 바깥 호출: transfersApi·seoulApi(공통은 dataPortal), turnstile, issueTrackers(GitHub·시험 모드)
+  lib/                      http(응답·캐시·CORS), errors, serviceKey(키 디코딩·가리기), seoulStations, kst
 
 scripts/
   build-lines.mjs, build-walks.mjs, apply-report.mjs
   constants.mjs             값 모음
   config/                   원본 바로잡기 설정 (line-overrides: 갈래 순서·역명, walk-aliases)
-  lib/                      paths, station, regions
+  lib/                      paths, regions, report-reader·report-kinds(제보 종류별 반영)
+    lines/                  build-lines 의 단계: sources(받기) → segments(갈래) → match(노선) → check(대조)
 ```
 
 `@shared/…` 는 `shared/` 를 가리킨다 (web: `vite.config.ts`·`tsconfig.app.json`, worker: `tsconfig.json`). 웹 개발 서버는 `web/` 밖에서 `shared/` 만 읽을 수 있다.
@@ -108,10 +116,16 @@ node scripts/build-walks.mjs <내려받은 CSV> --date 20260831
 - 한 곳만 쓰는 값은 그 쪽의 상수 파일에 모아 둔다: `web/src/constants/`, `worker/src/constants.ts`, `scripts/constants.mjs`
 - 원본 데이터를 바로잡는 목록은 `scripts/config/` 에 있다
 
+## 기능을 더할 때
+
+- **제보 종류**: `shared/report.ts` 에 모양을 더하면 타입 검사가 빠진 곳(웹 `components/report/forms/`, Worker `reports/kinds.ts`)을 알려 준다. `scripts/lib/report-kinds.mjs` 는 타입 검사가 없으니 직접 더한다. 제보 창·검사·이슈·반영 코드는 고치지 않는다
+- **Worker 주소**: `routes/` 에 처리기를 만들고 `index.ts` 의 표에 한 줄 넣는다. 실패는 `lib/errors.ts` 의 `HttpError` 를 던지면 `router.ts` 가 응답으로 바꾼다
+- **제보 접수처**: `reports/ports.ts` 의 `IssueTracker` 를 구현해 `services/reportServices.ts` 에서 고른다
+
 ## 데이터 갱신
 
 새 스냅샷이 올라오면 [Swagger](https://infuser.odcloud.kr/oas/docs?namespace=15151816/v1)에서 uddi 확인 후
-`wrangler.toml` 의 `DATASET_UDDI` 교체. 필드명이 바뀌면 `worker/src/routes/transfers.ts` 의 `normalize()` 에 키 추가. 스크립트용 `scripts/constants.mjs` 의 `TRANSFER_UDDI` 도 같이 바꾼다.
+`wrangler.toml` 의 `DATASET_UDDI` 교체. 필드명이 바뀌면 `worker/src/services/transfersApi.ts` 의 `normalize()` 에 키 추가. 스크립트용 `scripts/constants.mjs` 의 `TRANSFER_UDDI` 도 같이 바꾼다.
 
 ## 제보 → 검토 → 반영
 

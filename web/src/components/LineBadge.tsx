@@ -6,7 +6,7 @@ import { BADGE_SHORT } from '../constants/lines';
 import { lineVars } from '../lib/colors';
 import { splitKey } from '../lib/keys';
 
-export function badgeText(line: string): { text: string; round: boolean } {
+function badgeText(line: string): { text: string; round: boolean } {
   const m = line.match(/^(\d)호선$/);
   if (m) return { text: m[1], round: true };
   return { text: BADGE_SHORT[line] ?? line.replace(/선$/, ''), round: false };

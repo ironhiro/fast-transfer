@@ -1,6 +1,9 @@
 /** Worker 응답·캐시·CORS 공통 */
 import { BROWSER_CACHE_SECONDS, SERVER_CACHE_SECONDS } from '../constants';
-import type { Cors, Env } from '../env';
+import type { CorsEnv } from '../env';
+
+/** 응답에 붙이는 CORS 헤더. 허용하지 않은 사이트면 비어 있다 */
+export type Cors = Record<string, string>;
 
 /** JSON 응답 */
 export function json(data: unknown, status: number, extra: Record<string, string>) {
@@ -11,7 +14,7 @@ export function json(data: unknown, status: number, extra: Record<string, string
 }
 
 /** 허용한 사이트(ALLOWED_ORIGINS)에서 온 요청이면 그 Origin 을 돌려주는 CORS 헤더 */
-export function corsHeaders(req: Request, env: Env): Cors {
+export function corsHeaders(req: Request, env: CorsEnv): Cors {
   const origin = req.headers.get('Origin') ?? '';
   const allowed = env.ALLOWED_ORIGINS.split(',').map((s) => s.trim());
   return allowed.includes(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};

@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { LINE_ALIASES } from './config/walk-aliases.mjs';
 import { SEC_PER_MIN, WALK_SPEED, WALK_TOLERANCE_SEC } from './constants.mjs';
 import { LINES_JSON, SHARED, WALKS_JSON, readJson, rel } from './lib/paths.mjs';
-import { stationKey } from './lib/station.mjs';
+import { stationKey } from '../shared/station.ts';
 
 const OUT = WALKS_JSON;
 /** 원본 노선이 모두 수도권 */

@@ -1,161 +1,58 @@
-/** 제보 양식 (모달). 사람 확인(Turnstile)을 거쳐 Worker 의 /reports 로 보낸다 */
+/** 제보 창 (모달): 종류별 양식(forms/)에 설명·사람 확인을 붙여 Worker 의 /reports 로 보낸다 */
+import type { Report } from '@shared/report';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { postReport, type ReportPayload, type ReportResult } from '../../api/reports';
-import { EXIT_RE, REPORT_RULES, TURNSTILE_SITE_KEY } from '../../constants/report';
-import type { Choice } from '../../lib/diagram';
+import { postReport, type ReportResult } from '../../api/reports';
+import { REPORT_RULES } from '../../constants/report';
+import { useTurnstile } from '../../hooks/useTurnstile';
 import { splitKey } from '../../lib/keys';
-import { loadTurnstile } from '../../lib/turnstile';
+import { draftLine, type ReportDraft } from '../../lib/reportDraft';
 import { LineBadge } from '../LineBadge';
-import type { ReportDraft } from './types';
-
-const inRange = (n: number, { min, max }: { min: number; max: number }) => Number.isInteger(n) && n >= min && n <= max;
+import { formOf } from './forms';
+import { Field } from './forms/fields';
+import { ReportDone } from './ReportDone';
 
 export function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const widgetRef = useRef<HTMLDivElement>(null);
-  const [token, setToken] = useState('');
-  const [captchaError, setCaptchaError] = useState(false);
+  const form = formOf(draft.kind);
+  const [values, setValues] = useState(() => form.initial(draft));
   const [message, setMessage] = useState('');
-  const [terminus, setTerminus] = useState(draft.kind === 'spot' || draft.kind === 'exit' ? (draft.terminus[0]?.value ?? '') : '');
-  const [toNext, setToNext] = useState(draft.kind === 'spot' ? (draft.toNext[0]?.value ?? '') : '');
-  const [car, setCar] = useState(draft.kind === 'spot' && draft.car ? String(draft.car) : '');
-  const [door, setDoor] = useState(draft.kind === 'spot' && draft.door ? String(draft.door) : '');
-  const [exit, setExit] = useState('');
-  const [minutes, setMinutes] = useState(draft.kind === 'walk' && draft.minutes ? String(draft.minutes) : '');
-  const [opened, setOpened] = useState(true); // status: 역이 열렸는지
-  const [runs, setRuns] = useState(true); // status: 다음 역까지 운행하는지
   const [state, setState] = useState<{ sending?: boolean; error?: string; done?: ReportResult }>({});
+  const human = useTurnstile();
+  const text = message.trim();
+  const ready = form.isValid(values) && (!form.messageRequired || !!text) && !!human.token && !state.sending;
+  const lineKey = draftLine(draft);
+  const close = () => ref.current?.close();
 
   useEffect(() => {
     ref.current?.showModal();
   }, []);
 
-  useEffect(() => {
-    let id = '';
-    let gone = false;
-    loadTurnstile()
-      .then((t) => {
-        if (gone || !widgetRef.current) return;
-        id = t.render(widgetRef.current, {
-          sitekey: TURNSTILE_SITE_KEY,
-          language: 'ko',
-          callback: (tk: string) => setToken(tk),
-          'expired-callback': () => setToken(''),
-          'error-callback': () => setCaptchaError(true),
-        });
-      })
-      .catch(() => setCaptchaError(true));
-    return () => {
-      gone = true;
-      if (id) window.turnstile?.remove(id);
-    };
-  }, []);
-
-  const lineKey = draft.kind === 'spot' || draft.kind === 'walk' ? draft.fromKey : draft.lineKey;
-  const carN = Number(car);
-  const doorN = Number(door);
-  const minutesN = Number(minutes);
-  const spotOk = inRange(carN, REPORT_RULES.car) && inRange(doorN, REPORT_RULES.door);
-  const valid =
-    draft.kind === 'spot'
-      ? spotOk
-      : draft.kind === 'exit'
-        ? spotOk && EXIT_RE.test(exit.trim())
-        : draft.kind === 'walk'
-          ? inRange(minutesN, REPORT_RULES.minutes)
-          : draft.kind === 'other'
-        ? message.trim().length > 0
-        : true;
-
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || !token || state.sending) return;
-    let payload: ReportPayload;
-    if (draft.kind === 'spot') {
-      const from = splitKey(draft.fromKey);
-      const to = splitKey(draft.toKey);
-      payload = {
-        kind: 'spot',
-        region: from.region,
-        line: from.line,
-        station: draft.station,
-        terminus,
-        toRegion: to.region,
-        toLine: to.line,
-        toNextStation: toNext,
-        car: carN,
-        door: doorN,
-      };
-    } else if (draft.kind === 'exit') {
-      payload = { kind: 'exit', ...splitKey(draft.lineKey), station: draft.station, terminus, exit: exit.trim(), car: carN, door: doorN };
-    } else if (draft.kind === 'walk') {
-      const to = splitKey(draft.toKey);
-      payload = { kind: 'walk', ...splitKey(draft.fromKey), station: draft.station, toRegion: to.region, toLine: to.line, minutes: minutesN };
-    } else if (draft.kind === 'status') {
-      const { region, line } = splitKey(draft.lineKey);
-      payload = {
-        kind: 'status',
-        region,
-        line,
-        station: draft.station,
-        ...(draft.closed !== undefined ? { closed: !opened } : {}),
-        ...(draft.cut !== undefined ? { cut: !runs } : {}),
-      };
-    } else {
-      const lk = draft.lineKey ? splitKey(draft.lineKey) : { region: '', line: '' };
-      payload = { kind: 'other', region: lk.region, line: lk.line, station: draft.station ?? '' };
-    }
-    if (message.trim()) payload.message = message.trim();
+    if (!ready) return;
     setState({ sending: true });
     try {
-      const done = await postReport({ ...payload, turnstileToken: token });
-      setState({ done });
+      const { region = '', line = '' } = lineKey ? splitKey(lineKey) : {};
+      const report = { kind: draft.kind, region, line, station: draft.station ?? '', ...form.details(draft, values), message: text || undefined } as Report;
+      setState({ done: await postReport(report, human.token) });
     } catch (err) {
       setState({ error: err instanceof Error ? err.message : String(err) });
-      setToken('');
+      human.clear();
     }
   };
-
-  const select = (label: string, choices: Choice[], value: string, set: (v: string) => void) =>
-    choices.length > 1 ? (
-      <label className="field">
-        <span>{label}</span>
-        <select value={value} onChange={(e) => set(e.target.value)}>
-          {choices.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    ) : null;
 
   return (
     <dialog ref={ref} className="report" onClose={onClose} aria-labelledby="report-title">
       <form method="dialog" className="report-form" onSubmit={submit}>
         <header className="report-head">
           <h2 id="report-title">제보하기</h2>
-          <button type="button" className="x plain" onClick={() => ref.current?.close()} aria-label="닫기">
+          <button type="button" className="x plain" onClick={close} aria-label="닫기">
             ×
           </button>
         </header>
 
         {state.done ? (
-          <div className="report-done">
-            <p>
-              {state.done.dryRun ? '시험 모드라 접수 내용만 확인했어요.' : '제보가 접수됐어요. 검토한 뒤 반영할게요.'}
-            </p>
-            {state.done.url && (
-              <p>
-                <a href={state.done.url} target="_blank" rel="noreferrer">
-                  접수 내용 보기 (#{state.done.number})
-                </a>
-              </p>
-            )}
-            <button type="button" className="primary" onClick={() => ref.current?.close()}>
-              닫기
-            </button>
-          </div>
+          <ReportDone result={state.done} onClose={close} />
         ) : (
           <>
             {(lineKey || draft.context) && (
@@ -167,67 +64,18 @@ export function ReportDialog({ draft, onClose }: { draft: ReportDraft; onClose: 
               </p>
             )}
 
-            {draft.kind === 'walk' && (
-              <>
-                <label className="field">
-                  <span>걸어서 걸린 시간 (분)</span>
-                  <input type="number" inputMode="numeric" min={REPORT_RULES.minutes.min} max={REPORT_RULES.minutes.max} value={minutes} onChange={(e) => setMinutes(e.target.value)} required />
-                </label>
-                <p className="hint">내린 승강장에서 갈아탈 승강장까지, 보통 걸음으로 걸린 시간을 적어 주세요.</p>
-              </>
-            )}
+            <form.Fields draft={draft} values={values} onChange={(patch) => setValues((v) => ({ ...v, ...patch }))} />
 
-            {(draft.kind === 'spot' || draft.kind === 'exit') && (
-              <>
-                {select('타는 열차', draft.terminus, terminus, setTerminus)}
-                {draft.kind === 'spot' && select('갈아탄 뒤 방향', draft.toNext, toNext, setToNext)}
-                {draft.kind === 'exit' && (
-                  <label className="field">
-                    <span>출구 번호</span>
-                    <input inputMode="text" maxLength={REPORT_RULES.exit.maxLength} placeholder="3 또는 3-1" pattern={REPORT_RULES.exit.pattern} value={exit} onChange={(e) => setExit(e.target.value)} required />
-                  </label>
-                )}
-                <div className="field-row">
-                  <label className="field">
-                    <span>칸</span>
-                    <input type="number" inputMode="numeric" min={REPORT_RULES.car.min} max={REPORT_RULES.car.max} value={car} onChange={(e) => setCar(e.target.value)} required />
-                  </label>
-                  <label className="field">
-                    <span>문</span>
-                    <input type="number" inputMode="numeric" min={REPORT_RULES.door.min} max={REPORT_RULES.door.max} value={door} onChange={(e) => setDoor(e.target.value)} required />
-                  </label>
-                </div>
-                <p className="hint">타는 방향 기준 맨 앞 칸이 1번째 칸, 각 칸의 문은 앞쪽부터 1번이에요.</p>
-              </>
-            )}
+            <Field label={form.messageRequired ? '내용' : '덧붙일 말 (선택)'}>
+              <textarea rows={3} maxLength={REPORT_RULES.messageMax} value={message} onChange={(e) => setMessage(e.target.value)} required={form.messageRequired} />
+            </Field>
 
-            {draft.kind === 'status' && (
-              <fieldset className="field">
-                <legend>지금 상태</legend>
-                {draft.closed !== undefined && (
-                  <label className="check">
-                    <input type="checkbox" checked={opened} onChange={(e) => setOpened(e.target.checked)} /> 이 역에 열차가 서요
-                  </label>
-                )}
-                {draft.cut !== undefined && (
-                  <label className="check">
-                    <input type="checkbox" checked={runs} onChange={(e) => setRuns(e.target.checked)} /> 다음 역까지 열차가 다녀요
-                  </label>
-                )}
-              </fieldset>
-            )}
-
-            <label className="field">
-              <span>{draft.kind === 'other' ? '내용' : '덧붙일 말 (선택)'}</span>
-              <textarea rows={3} maxLength={REPORT_RULES.messageMax} value={message} onChange={(e) => setMessage(e.target.value)} required={draft.kind === 'other'} />
-            </label>
-
-            <div ref={widgetRef} className="captcha" />
-            {captchaError && <p className="error">사람 확인을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>}
+            <div ref={human.ref} className="captcha" />
+            {human.failed && <p className="error">사람 확인을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>}
             {state.error && <p className="error">{state.error}</p>}
             <p className="hint">제보 내용은 공개 GitHub 이슈로 올라가요. 이름·연락처 같은 개인정보는 적지 마세요.</p>
 
-            <button type="submit" className="primary" disabled={!valid || !token || state.sending}>
+            <button type="submit" className="primary" disabled={!ready}>
               {state.sending ? '보내는 중…' : '보내기'}
             </button>
           </>
