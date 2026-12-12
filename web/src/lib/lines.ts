@@ -52,15 +52,14 @@ export function startOptions(items: Transfer[], lines: Map<string, LineInfo>): L
     .map((info) => ({ info, via: [] }));
 }
 
-/** 고른 노선들(chain)의 마지막 노선에서 갈아탈 수 있는 노선. 이미 고른 노선은 뺀다 */
-export function transferOptions(items: Transfer[], lines: Map<string, LineInfo>, chain: string[]): LineOption[] {
-  const last = chain[chain.length - 1];
+/** 마지막으로 고른 노선(last)에서 갈아탈 수 있는 노선. 앞에서 탄 노선도 다시 고를 수 있다 (같은 노선 안 갈아타기는 노선도 칸에서 보여 줌) */
+export function transferOptions(items: Transfer[], lines: Map<string, LineInfo>, last: string): LineOption[] {
   const rows = groupBy(items.filter((r) => fromKey(r) === last), toKey);
   const via = new Map([...rows].map(([k, rs]) => [k, rs.map((r) => r.station)]));
   // 빠른 환승 정보가 없는 노선과는 노선도에서 함께 지나는 역으로
   for (const [k, names] of DIAGRAM_LINKS.get(last) ?? []) if (!via.has(k)) via.set(k, names);
   return [...via]
-    .filter(([k]) => !chain.includes(k) && lines.has(k))
+    .filter(([k]) => k !== last && lines.has(k))
     .map(([k, names]) => ({ info: lines.get(k)!, via: [...new Set(names)].sort(ko) }))
     .sort((a, b) => byLabel(a.info, b.info));
 }

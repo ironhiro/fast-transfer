@@ -23,8 +23,8 @@ export function Picker({
 
   // 첫 단계: 모든 노선을 권역별로. 이후: 마지막 노선에서 갈아탈 수 있는 노선과 환승역
   const options = useMemo(
-    () => (chain.length ? transferOptions(items, lines, chain) : startOptions(items, lines)),
-    [items, lines, chain],
+    () => (last ? transferOptions(items, lines, last) : startOptions(items, lines)),
+    [items, lines, last],
   );
 
   const isPending = (info: LineInfo) => info.pending || !!lines.get(last)?.pending;
